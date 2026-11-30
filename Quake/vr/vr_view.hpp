@@ -13,6 +13,9 @@ namespace qvr::view
 
 // QVR_SVC_HANDIMPACT: the drawn hand is knocked and wobbles back (a parried blow).
 void parseHandImpact();
+// Spell under the empty pointing hand on the last rendered tome page (1..14).
+int tomePointedSpell();
+bool testTomePageRays();
 
 struct ViewEntity
 {
@@ -21,6 +24,7 @@ struct ViewEntity
     bool mirrored{false};  // left-hand versions of right-hand models
     float zeroBlend{0.f};  // blend of the animation towards frame 0 (weapons)
     float morph{0.f};      // a gun morphing into its other ammo's model: + coming in, - going out (VR_AliasMorph)
+    int ammoEnchant{0}; // loaded magazine, independently of the weapon
     int enchant{0}; // element and strength, only on the weapon mesh
     bool lightMultiply{false};
     glm::vec3 lightMod{1.f};

@@ -5,6 +5,7 @@
 #include "vr_cvars.hpp"
 #include "vr_engine.hpp"
 #include "vr_files.hpp"
+#include "vr_protocol.hpp"
 #include "vr_stereo.hpp"
 
 #include "Zancle/Base/Memcpy.hpp"
@@ -203,6 +204,12 @@ extern "C" float VR_SceneTone(void)
 extern "C" float VR_SceneDither(float dither)
 {
     return stereo::isRenderingEye() && vr_dither.value > 0.f ? 0.f : dither;
+}
+
+extern "C" void VR_PostProcessDarksight(void)
+{
+    const bool active = stereo::isRenderingEye() && cl.stats[protocol::STAT_QVR_DARKSIGHT] != 0;
+    GL_Uniform1fFunc(11, active ? 1.f : 0.f);
 }
 
 // Uniforms 7 (Tone) and 8 (Dither) of the non-palettized post-process; zero for the window.

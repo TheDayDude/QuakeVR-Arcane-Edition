@@ -327,7 +327,7 @@ VrMove unposed;
         move.buttons |= QVR_BUTTON_HANDSTRACKED;
     }
     // A hand holding the flashlight (or a chainsaw's cord) does not force grab.
-    move.sawCord = chainsaw::moveBits();
+    move.sawCord = static_cast<za::U8>(chainsaw::moveBits() | (view::tomePointedSpell() << 4));
     // Four previously reserved bits carry the tome key without changing the move layout.
     move.handDrop = static_cast<za::U8>(weight::dropBits() | (input::magicButton() << 4));
     if(flashlight::holds(HAND_OFF) || chainsaw::holds(HAND_OFF))

@@ -4,6 +4,8 @@
 // unbound, so they are given numbers from a private range here and bound by name.
 
 #include "vr_progs.hpp"
+#include "vr_rails.hpp"
+#include "vr_flashlight.hpp"
 #include "vr_melee_shared.h"
 #include "vr_box3d.hpp"
 #include "vr_carry2h.hpp"
@@ -1305,6 +1307,28 @@ void PF_motionvalue()
     return view::weaponHotspot(static_cast<int>(G_FLOAT(OFS_PARM1)) == 0 ? 0 : 1, static_cast<int>(G_FLOAT(OFS_PARM2)));
 }
 
+// Return an endpoint or the alias entity's angles for the rail QC is manipulating.
+void PF_weaponrail()
+{
+    glm::vec3 value{0.f};
+    const int hand = G_FLOAT(OFS_PARM1) != 0;
+    const int query = static_cast<int>(G_FLOAT(OFS_PARM2));
+    const int ground = qcvm->argc > 4 ? NUM_FOR_EDICT(G_EDICT(OFS_PARM4)) : 0;
+    if(sv.active && cls.state == ca_connected && (ground || NUM_FOR_EDICT(G_EDICT(OFS_PARM0)) == 1))
+    {
+        const auto* held = ground ? nullptr : view::heldWeapon(hand);
+        const entity_t* gun = held && held->visible ? &held->ent : nullptr;
+        if(ground > 0 && ground < cl.num_entities) gun = &cl_entities[ground];
+        const auto* rail = gun ? rails::find(gun->model) : nullptr;
+        if(rail && !std::strcmp(rail->model, G_STRING(OFS_PARM3)))
+        {
+            const float t = query == 3 ? flashlight::railSlide(hand, *rail) : (query == 1 ? 1.f : 0.f);
+            if(t >= 0.f) value = rails::pose(*gun, held && held->mirrored, !ground, *rail, t, query == 2);
+        }
+    }
+    for(int i = 0; i < 3; ++i) G_VECTOR(OFS_RETURN)[i] = value[i];
+}
+
 void PF_weaponhotspot()
 {
     const view::WeaponHotspot h = localHotspot();
@@ -1682,6 +1706,7 @@ constexpr VrBuiltin vrBuiltins[] = {
     {"meleewristspeed", PF_meleewristspeed},
     {"meleewiggled", PF_meleewiggled},
     {"meleegripago", PF_meleegripago},
+    {"weaponrail", PF_weaponrail},
 };
 
 static_assert(firstVrBuiltin + za::getArraySize(vrBuiltins) < MAX_BUILTINS - 200,

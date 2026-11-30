@@ -8,6 +8,7 @@
 #include "vr_decals.hpp"
 #include "vr_cvars.hpp"
 #include "vr_chainsaw.hpp"
+#include "vr_flail.hpp"
 #include "vr_hue.hpp"
 #include "vr_worldtext.hpp"
 #include "vr_flashlight.hpp"
@@ -67,6 +68,7 @@ za::SizeT queuedCount = 0;
     }
     return queued[queuedCount++];
 }
+za::Vector<gfx::Vertex> inkVertices; // monochrome, antialiased page glyphs
 za::Vector<gfx::Vertex> vertices; // glyphs
 za::Vector<gfx::Vertex> panels;   // screens behind them
 za::Vector<gfx::Vertex> floating; // floating texts (blended: they fade)
@@ -571,7 +573,7 @@ void layout(za::StringView text, const glm::vec3& pos, const glm::vec3& angles, 
         {
             if(c != ' ')
             {
-                glyph(p, hInc, vInc, static_cast<unsigned char>(c), textColor);
+                glyph(p, hInc, vInc, static_cast<unsigned char>(c), textColor, ink ? inkVertices : vertices);
             }
             p += hInc;
         }
@@ -1140,6 +1142,7 @@ extern "C" void VR_DrawSceneOpaque()
 
     gadget::drawScreen(); // the wrist gadget's screen (vr_gadget.cpp)
     flashlight::drawOpaque(); // the flashlight's cord (vr_flashlight.cpp)
+    flail::drawOpaque();
     chainsaw::drawOpaque();   // the chainsaw's starter cord and its handle in the hand (vr_chainsaw.cpp)
     rope::drawOpaque(); // the grappling hook's ropes (vr_rope.cpp)
 
@@ -1156,6 +1159,7 @@ extern "C" void VR_DrawSceneOpaque()
     {
         builtFrame = host_framecount;
         vertices.clear();
+        inkVertices.clear();
         panels.clear();
         floating.clear();
         backings.clear();
@@ -1219,6 +1223,9 @@ extern "C" void VR_DrawSceneOpaque()
         {.shade = gfx::Shade::Color, .blend = gfx::Blend::Opaque, .depthTest = true, .depthWrite = true});
     gfx::draw(vertices, viewProjection,
         {.shade = gfx::Shade::TextureCutout, .blend = gfx::Blend::Opaque, .depthTest = true, .depthWrite = true},
+        gfx::fontTexture());
+    gfx::draw(inkVertices, viewProjection,
+        {.shade = gfx::Shade::Ink, .blend = gfx::Blend::Alpha, .depthTest = true, .depthWrite = false},
         gfx::fontTexture());
     for(const ScreenQuad& q : screenQuads)
     {

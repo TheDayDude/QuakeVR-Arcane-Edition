@@ -2,6 +2,7 @@
 
 #include "vr_flashlight.hpp"
 #include "vr_avatar.hpp"
+#include "vr_rails.hpp"
 #include "vr_coil.hpp"
 #include "vr_body.hpp"
 #include "vr_cvars.hpp"
@@ -416,6 +417,7 @@ struct GunSpot
 {
     float down{0.045f};
     float out{0.f};
+    float slide{-1.f};
 };
 
 struct State
@@ -443,6 +445,11 @@ struct State
     int gunSlot{-1}; // stable across maps; model pointers are not
     bool restorePending{false};
     GunSpot gunSpot;
+    float railSlide{-1.f}; // negative selects the original fitted position
+    float previewSlide{-1.f};
+    int pullHand{-1};
+    float pullStart{};
+    bool triggerCarry{};
     bool nearGun{false}; // held within reach of the other hand's gun (B/Y clips it on)
 
     // On the head (round 21): which temple, -1 left or 1 right; held within reach of one (B/Y clips it on there).
@@ -730,6 +737,15 @@ struct GripAdjust
 
 constexpr float lensBack = 0.01f; // metres the lens is behind a gun's muzzle
 
+// Rail contact points in the shipped Arcane meshes' model coordinates. These follow
+// the drawn weapon transform, including handedness, scale and recoil. A rail is
+// on the fixed receiver/barrel, never the moving pump, magazine or charging bolt.
+[[nodiscard]] const glm::vec3* railContact(const view::WeaponMount& m)
+{
+    const auto* rail = rails::find(m.model);
+    return rail ? &rail->torch : nullptr;
+}
+
 // Each gun's spot for the torch (findGunSpot), by model name and size.
 ankerl::unordered_dense::map<za::String, GunSpot> gunSpots;
 
@@ -742,6 +758,8 @@ ankerl::unordered_dense::map<za::String, GunSpot> gunSpots;
 // weapons' scale), cached.
 [[nodiscard]] GunSpot findGunSpot(const view::WeaponMount& m)
 {
+    // Arcane rail mounts use explicit model-space contacts in gunPose.
+    if(railContact(m)) return {};
     // The gun's own view entity: the one drawing its model, mirrored as it is, nearest the hand.
     const view::ViewEntity* gun = nullptr;
     float nearest = 1e9f;
@@ -856,11 +874,12 @@ struct GunMountOwn
         weapons::vec(m.slot, Key::TorchPitch, Key::TorchYaw, Key::TorchRoll)};
 }
 
-// Whether the torch may clip on this weapon (Weapon Offsets > Flashlight, Flashlight Can Clip On; vr_weapons.inc
-// TorchClip, off for the melee weapons): its zone, B/Y and Clip on Gun When Let Go.
+// Only the five Arcane rail weapons accept the torch. TorchClip may disable an
+// allowed rail; it cannot add a mount to another weapon. Shared by the proximity
+// zone, B/Y, release-to-snap, console attachment and settings preview.
 [[nodiscard]] bool canClipOn(const view::WeaponMount& m)
 {
-    return m.slot < 0 || weapons::value(m.slot, weapons::Key::TorchClip) != 0.f;
+    return railContact(m) && m.slot >= 0 && weapons::value(m.slot, weapons::Key::TorchClip) != 0.f;
 }
 
 // The weapon in `hand` the torch may clip on (view::weaponMount, canClipOn).
@@ -885,6 +904,32 @@ struct GunMountOwn
                                           units::metresToUnits();
     Pose p = poseFromAxes(glm::vec3{0.f}, fwd, up * out, right * out);
     p.pos = lens - p.rot * (shape().lens * units::worldScale());
+    if(const glm::vec3* rail = railContact(m))
+    {
+        for(int hand = 0; hand < 2; ++hand)
+        {
+            const view::ViewEntity* ve = view::heldWeapon(hand);
+            if(!ve || ve->ent.model != m.model || ve->mirrored != m.mirrored) continue;
+            // The torch's grip centre is over the rail; leave room for its wider
+            // head along the whole tube, plus the upstream 3 mm clamp clearance.
+            const glm::vec3 railUp = glm::normalize(view::modelPoint(*ve, *rail + glm::vec3{0.f, 0.f, 1.f}) -
+                                                   view::modelPoint(*ve, *rail));
+            float radius = 0.f;
+            for(float back = 0.f; back <= torchBack(); back += 0.005f)
+                radius = za::max(radius, torchRadius(back));
+            auto contact = *rail;
+            if(spot.slide >= 0.f)
+            {
+                const auto* profile = rails::find(m.model);
+                contact.x = glm::mix(profile->rear, profile->front, spot.slide);
+            }
+            p.pos = view::modelPoint(*ve, contact) + railUp * ((radius + 0.003f) * units::metresToUnits()) +
+                    (fwd * (vr_flashlight_gun_forward.value + own.move.x) +
+                     up * (vr_flashlight_gun_up.value + own.move.y) +
+                     right * (out * (vr_flashlight_gun_out.value + own.move.z))) * units::metresToUnits();
+            break;
+        }
+    }
     // Turned about its middle (the pose's origin): about the gun's up (yaw; +left), its right (pitch; +up) and the beam
     // (roll; +the top to the right), the yaw and roll mirrored to go out from the body.
     const glm::quat turn = glm::angleAxis(glm::radians(-own.turn.y * out), up) * glm::angleAxis(glm::radians(own.turn.x), right) *
@@ -1438,8 +1483,40 @@ void flip(int hand)
     haptic(hand, 0.025f, 0.3f);
 }
 
+// Reject only the occupied part of a rail. Offsets are measured along the
+// drawn mesh, so a long rail can carry a lamp and a sight at opposite ends.
+bool torchFits(int hand, const view::WeaponMount& mount, float slide)
+{
+    const auto* profile = rails::find(mount.model);
+    const auto* gun = view::heldWeapon(hand);
+    if(!sv.active || !profile || !gun) return true;
+    const float length = glm::distance(rails::pose(gun->ent,gun->mirrored,true,*profile,0,false),
+                                       rails::pose(gun->ent,gun->mirrored,true,*profile,1,false));
+    if(slide < 0.f) slide = (profile->torch.x-profile->rear)/(profile->front-profile->rear);
+    qcvm_t* previous;
+    PR_PushQCVM(&sv.qcvm, &previous);
+    const auto* held = GetEdictFieldValueByName(EDICT_NUM(1), hand ? "advr_main" : "advr_off");
+    bool fits = true;
+    if(held && held->edict)
+    {
+        auto* record = PROG_TO_EDICT(held->edict);
+        static constexpr const char* slots[] = {"advr_mounted[0]", "advr_mounted[1]", "advr_mounted[2]", "advr_mounted[3]", "advr_mounted[4]"};
+        static constexpr float clearance[] = {3.38f, 3.02f, 4.20f, 3.17f, 3.65f};
+        for(int kind=0; kind<5; ++kind)
+        {
+            const auto* item = GetEdictFieldValueByName(record, slots[kind]);
+            if(!item || !item->edict) continue;
+            const auto* pos = GetEdictFieldValueByName(PROG_TO_EDICT(item->edict), "advr_slide");
+            if(pos && za::abs(pos->_float-slide)*length < clearance[kind]*units::worldScale()) fits = false;
+        }
+    }
+    PR_PopQCVM(previous);
+    return fits;
+}
+
 void clipOn(int gunHand, const view::WeaponMount& m)
 {
+    if(!torchFits(gunHand, m, st.nearGun ? st.previewSlide : -1.f)) return;
     const int hand = st.holder;
     st.mode = Mode::OnGun;
     st.holder = -1;
@@ -1447,6 +1524,7 @@ void clipOn(int gunHand, const view::WeaponMount& m)
     st.gunModel = m.model;
     st.gunSlot = m.slot;
     st.gunSpot = findGunSpot(m);
+    st.gunSpot.slide = st.railSlide = st.nearGun ? st.previewSlide : -1.f;
     st.nearGun = false;
     startClipEase();
     Con_DPrintf("flashlight: clipped on the %s hand's gun\n", gunHand == HAND_MAIN ? "main" : "off");
@@ -1835,7 +1913,7 @@ void drawMountPreview()
 {
     int hand = -1;
     view::WeaponMount m;
-    if(!menu::flashlightMountPreview(hand) || !view::weaponMount(hand, m))
+    if(!menu::flashlightMountPreview(hand) || !clipMount(hand, m))
     {
         return;
     }
@@ -2147,7 +2225,7 @@ void noteGameHands(const hands::State& s)
     st.gameFrame = host_framecount;
 }
 
-void setupView(const hands::State& s, view::ViewEntity& ve)
+void setupView(const hands::State& s, view::ViewEntity& ve, view::ViewEntity& ghost)
 {
     int& lastFrame = st.viewFrame;
     if(lastFrame == host_framecount)
@@ -2155,6 +2233,7 @@ void setupView(const hands::State& s, view::ViewEntity& ve)
         return; // once per frame, however often the view is set up
     }
     lastFrame = host_framecount;
+    ghost.visible = false;
     // The hands the game reads (the drawn `s` may be pushed out of the body, round the lamp on it): what lights the
     // lamp and what a press is judged on; their speed too (a drawn hand let go by the body jumps).
     const hands::State& game = st.gameFrame == host_framecount ? st.game : s;
@@ -2221,8 +2300,19 @@ void setupView(const hands::State& s, view::ViewEntity& ve)
         bool inReach = false;
         if(key_dest == key_game && clipMount(1 - st.holder, other))
         {
-            const GunZone z = gunZone(other, findGunSpot(other));
-            inReach = gunDistance(p, z) < z.radius;
+            GunSpot spot = findGunSpot(other);
+            spot.slide = 0.f;
+            const auto rear = gunZone(other, spot);
+            spot.slide = 1.f;
+            const auto delta = gunZone(other, spot).a - rear.a;
+            st.previewSlide = glm::clamp(glm::dot(p.pos-rear.a, delta) / za::max(.0001f, glm::dot(delta,delta)), 0.f, 1.f);
+            spot.slide = st.previewSlide;
+            inReach = gunDistance(p, gunZone(other, spot)) < rear.radius && torchFits(1-st.holder, other, spot.slide);
+            if(inReach)
+            {
+                place(ghost, gunPose(other, spot), false);
+                ghost.ent.alpha = ENTALPHA_ENCODE(.38f);
+            }
         }
         if(inReach && !st.nearGun)
         {
@@ -2253,6 +2343,7 @@ void setupView(const hands::State& s, view::ViewEntity& ve)
             st.gunModel = gun.model; // the other ammo's model, after its button
             st.gunSpot = findGunSpot(gun);
         }
+        st.gunSpot.slide = st.railSlide;
         p = gunPose(gun, st.gunSpot);
     }
     else if(st.mode == Mode::OnHead)
@@ -2512,7 +2603,15 @@ bool button(int hand, Button b, bool pressed)
             return false;
         }
         swallowed = false;
-        if(grip && st.mode == Mode::Held && st.holder == hand)
+        if(b == Button::Trigger && st.pullHand == hand)
+        {
+            st.pullHand = -1;
+            if(st.mode == Mode::OnGun) toggle(hand); // a tap at the switch
+            return true;
+        }
+        const bool releasedPull = b == Button::Trigger && st.triggerCarry && st.holder == hand;
+        if(releasedPull) st.triggerCarry = false;
+        if((grip || (releasedPull && !st.gripDown[hand])) && st.mode == Mode::Held && st.holder == hand)
         {
             const hands::State& s = hands::current();
             // Let go with the other hand gripping at it (or with the hands together, as a weapon is passed at the
@@ -2584,27 +2683,6 @@ bool button(int hand, Button b, bool pressed)
             swallowed = true;
             return true;
         }
-        // On a gun: the free hand at the lamp takes it off with its B/Y (or with the gun hand's while
-        // it grips the lamp). Gripping, the lamp goes into it; otherwise back to the belt.
-        if(st.mode == Mode::OnGun && st.gunHand >= 0)
-        {
-            const int freeHand = 1 - st.gunHand;
-            if(handNear(s, freeHand) && (hand == freeHand || st.gripDown[freeHand]) && deliberate(hand, b))
-            {
-                const bool into = st.gripDown[freeHand] && handEmpty(freeHand);
-                clipOff(s, into ? freeHand : -1);
-                if(into)
-                {
-                    // The lamp has the grip now: its release sends it home. If the game saw the press
-                    // (a hand on the gun's foregrip), it must see the grip let go.
-                    bool& gripSwallowed = st.swallowed[freeHand][static_cast<int>(Button::Grip)];
-                    st.tookGrip[freeHand] = !gripSwallowed;
-                    gripSwallowed = true;
-                }
-                swallowed = true;
-                return true;
-            }
-        }
         // On the head: a hand at the lamp takes it off with its B/Y, as from a gun: gripping, into that hand;
         // otherwise back to the belt.
         if(st.mode == Mode::OnHead && atLamp && deliberate(hand, b))
@@ -2627,6 +2705,14 @@ bool button(int hand, Button b, bool pressed)
     // release lets go.
     if(grip && holding)
     {
+        swallowed = true;
+        return true;
+    }
+    if(b == Button::Trigger && st.mode == Mode::OnGun && hand != st.gunHand &&
+        handEmpty(hand) && !st.gripDown[hand] && handNear(s, hand))
+    {
+        st.pullHand = hand;
+        st.pullStart = lampDistance(s, hand);
         swallowed = true;
         return true;
     }
@@ -2667,6 +2753,19 @@ void lateGrips()
     const hands::State& s = hands::current();
     const InputState& in = tracking().input;
     const float m2u = units::metresToUnits();
+    if(st.pullHand >= 0)
+    {
+        const int hand = st.pullHand;
+        if(!enabled() || !s.valid || key_dest != key_game || st.mode != Mode::OnGun ||
+            !handEmpty(hand) || st.gripDown[hand])
+            st.pullHand = -1;
+        else if(lampDistance(s, hand) > st.pullStart + .12f*m2u)
+        {
+            st.pullHand = -1;
+            clipOff(s, hand);
+            st.triggerCarry = true;
+        }
+    }
     for(int hand = 0; hand < 2; hand++)
     {
         if(st.lateUntil[hand] < 0.0)
@@ -2745,6 +2844,9 @@ void reset()
     st.gunHand = -1;
     st.gunModel = nullptr;
     st.gunSlot = -1;
+    st.railSlide = st.previewSlide = -1.f;
+    st.pullHand = -1;
+    st.triggerCarry = false;
     st.restorePending = false;
     st.nearGun = false;
     st.nearHead = false;
@@ -2752,11 +2854,19 @@ void reset()
     killLights();
 }
 
+float railSlide(int hand, const rails::Rail& rail)
+{
+    if(st.mode != Mode::OnGun || st.gunHand != hand) return -1.f;
+    return st.railSlide < 0.f ? (rail.torch.x-rail.rear)/(rail.front-rail.rear) : st.railSlide;
+}
+
 void saveState()
 {
     if(!sv.active || svs.maxclients != 1 || st.restorePending || cl.intermission) { return; }
     qcvm_t* previous;
     PR_PushQCVM(&sv.qcvm, &previous);
+    if(auto* slide = GetEdictFieldValueByName(EDICT_NUM(1), "advr_flashlight_slide"))
+        slide->_float = st.railSlide + 1.f;
     eval_t* field = GetEdictFieldValueByName(EDICT_NUM(1), "vr_flashlight_state");
     if(field)
     {
@@ -2775,6 +2885,10 @@ void restoreState()
     if(!sv.active || svs.maxclients != 1) { return; }
     qcvm_t* previous;
     PR_PushQCVM(&sv.qcvm, &previous);
+    const auto* slide = GetEdictFieldValueByName(EDICT_NUM(1), "advr_flashlight_slide");
+    st.railSlide = slide ? glm::clamp(slide->_float - 1.f, -1.f, 1.f) : -1.f;
+    st.pullHand = -1;
+    st.triggerCarry = false;
     const eval_t* field = GetEdictFieldValueByName(EDICT_NUM(1), "vr_flashlight_state");
     const unsigned packed = field ? static_cast<unsigned>(za::clamp(field->_float, 0.f, 524287.f)) : 0;
     PR_PopQCVM(previous);

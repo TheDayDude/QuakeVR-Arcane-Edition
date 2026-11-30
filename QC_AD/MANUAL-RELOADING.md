@@ -18,6 +18,11 @@ The console equivalent is `vr_reload_mode 3`; `vr_reload_mode 2` restores hip re
    round at the pouch to return it to your inventory, or elsewhere to drop it.
 5. B/Y on the weapon hand ejects
    its magazine or remaining ammunition. Left D-Pad also performs this action for a weapon in the left hand. Partially used magazines keep their remaining rounds.
+6. To pull a magazine into your empty hand, squeeze and hold that hand's trigger
+   near the seated magazine, then move the hand away from the socket. Release
+   the trigger after extraction to keep holding the magazine. Use the usual grip
+   controls to drop it or return it to the pouch. Releasing the trigger early
+   leaves the magazine seated.
 
 Dropped ammunition can be picked up or force-grabbed. Ordinary held reload rounds
 are returned before changing maps or switching to simple reload mode. Abandoned
@@ -37,25 +42,29 @@ and cannot be refunded; held grenades remain usable in simple reload mode.
 | Grenade / Rocket launcher | Individual rounds, at the muzzle |
 | Crossbow | One bolt, on the rail |
 
-Magazines remain installed when empty and must be manually ejected before replacing them. Empty magazines drop as physical props but contain no ammunition. Only the rounds that fit are inserted; surplus remains
+Magazines remain installed when empty and must be manually ejected before replacing them. Empty magazines can be pulled into your hand or dropped with the eject button. Only the rounds that fit are inserted; surplus remains
 in the held prop. Launcher rounds and nailgun magazines must match their weapon.
 Chainsaws and melee weapons retain their existing behavior.
 
 ## Charging magazine-fed weapons
 
-After inserting a fresh magazine into either nailgun, Thunderbolt, Plasma Gun,
-or Widowmaker, hold the empty hand's trigger near the small handle on the side
-of the receiver. Pull it fully back, then release the trigger. This gesture is
-the same with normal and sticky grip. Partial pulls do not chamber a round. An uncocked
-weapon clicks instead of firing, and retains this state when dropped, holstered,
-or carried to another map. Holster reload modes keep their existing behavior.
+With an empty chamber and a magazine installed, hold the free hand's trigger
+near the charging handle. Pull it fully back, then release the trigger to
+chamber. Partial pulls do not chamber a round. The chamber retains one shot
+when the magazine comes out, so you can fire it or swap magazines without
+cocking again. The Widowmaker retains the three shells needed for its volley.
+
+You can pull the handle with or without a magazine. A full pull ejects one
+live nail or shell from a loaded nailgun or Widowmaker. Put a loose nail in the
+ammo pouch to recover one nail. The Thunderbolt and Plasma Gun play the
+charging animation and sound on repeat pulls without ejecting ammunition.
 
 The redesigned nailguns and Thunderbolt use detachable versions of their native
 AD decorative magazines, including the under-receiver Super Nailgun magazine.
 The launchers retain their vertical foregrips. The standard shotgun has its full
 stock and longer barrel; the break-open Super Shotgun is unchanged.
 
-## Shotgun: pump after an empty reload
+## Shotgun pump
 
 After the standard shotgun runs empty, insert fresh shells under the receiver.
 Hold the pump with the support hand's grip, then squeeze its trigger to unlock
@@ -65,8 +74,9 @@ the weapon afterward. The entire wooden pump, including its outer ribs, moves wi
 the stroke. Releasing at the rear or making a short stroke leaves the gun
 unchambered; repeat the complete stroke to finish loading.
 
-Only a reload from zero shells requires this action. Topping up a partly loaded
-shotgun does not, and ordinary shots cycle the pump automatically. This works
+You can also pump a loaded shotgun. The rear stroke ejects one usable shell
+and the forward stroke feeds the next one. Topping up a partly loaded shotgun
+leaves its chamber ready, and ordinary shots cycle the pump automatically. This works
 with either hand and either grip mode. Non-manual reload modes remain automatic.
 
 ## Super Shotgun: break open, load, close
@@ -85,7 +95,7 @@ the Widowmaker. Its capacity remains 24 shells, firing three per shot.
 
 The hinged Super Shotgun uses upstream's split-mesh generator applied to this
 build's model, with the existing HD skin retained on the original surfaces.
-Magazine pull/bump, two-hand pry/slap gestures, and loose-round contact loading
+Magazine bump, two-hand pry/slap gestures, and loose-round contact loading
 are not part of this selective port. Opening uses B/Y; closing accepts B/Y or a flick.
 The existing hip-reload modes retain their previous behavior.
 
@@ -183,3 +193,5 @@ builders can be edited directly for repeatable future changes.
 ## Inspecting ammunition
 
 Look at the top of a magazine to see its remaining rounds. The standard shotgun shows its loaded shell count on the underside receiver. While holding a tome, click the tome-hand thumbstick to cycle pouch ammunition types. Pouch previews show the next items available, including enchantments: the rightmost item is drawn first (topmost for crossbow bolts). See AMMO-ENCHANTMENTS.md for permanent enchantment and storage behavior.
+
+Ejected magazines and cells pass through their parent held weapon for three seconds. The opposite weapon and world collisions remain active; the grace follows the weapon record if swapped between hands.

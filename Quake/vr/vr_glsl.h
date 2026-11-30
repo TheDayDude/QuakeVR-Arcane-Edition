@@ -72,6 +72,15 @@ QVR_TONE_GLSL
 "	else if (BloomStrength < 0.0) // QVR: vr_bloom_fast: by one tap, the smoothing done at the quarter (vr_bloom.cpp)\n" \
 "		out_fragcolor.rgb -= texture(BloomTexture, buv).rgb * BloomStrength;\n"
 
+// Lift shadows more than highlights, then map luminance to a green image.
+#define QVR_POSTPROCESS_DARKSIGHT \
+"\tif (Darksight > 0.0)\n" \
+"\t{\n" \
+"\t\tfloat luma = clamp(dot(out_fragcolor.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);\n" \
+"\t\tfloat lifted = pow(luma, 0.48);\n" \
+"\t\tout_fragcolor.rgb = lifted * vec3(0.48, 1.0, 0.62);\n" \
+"\t}\n"
+
 // graded (vr_grade) and dithered into the 8-bit image
 #define QVR_POSTPROCESS_GRADE_DITHER \
 "	if (SlowLook.x > 0.0) // QVR: bullet time's look: the colour drained towards grey, tinted, the edges darkened\n" \
@@ -1619,6 +1628,7 @@ QVR_DECAL_FUNCTIONS \
 "layout(location=12) flat out float out_morph; // QVR: and how far (Ambient[2].w; 0 not morphing)\n" \
 "layout(location=13) out float out_vao; // QVR: the model's own occlusion here (vr/vr_ao.cpp), times its strength: 1 none\n" \
 "layout(location=14) flat out float out_woundside; // QVR: 1 on its right side (its wound mask's other layer: vr/vr_wounds.cpp)\n" \
+"layout(location=16) out float out_magazine;\n" \
 "layout(location=15) flat out float out_retroset; // QVR: its retro textures' set (vr/vr_retro.h; your body's by part)\n"
 
 // which side's wound mask a vertex reads (vr/vr_wounds.cpp): your body's arms and legs share their skin's texels,
@@ -1886,6 +1896,7 @@ SPECULAR_AA_FUNCTIONS
 "layout(location=12) flat in float in_morph; // QVR\n" \
 "layout(location=13) in float in_vao; // QVR: the model's own occlusion (vr/vr_ao.cpp)\n" \
 "layout(location=14) flat in float in_woundside; // QVR: 1 on its right side (vr/vr_wounds.cpp: your body's mask, one a side)\n" \
+"layout(location=16) in float in_magazine;\n" \
 "layout(location=15) flat in float in_retroset; // QVR: its retro textures' set (vr/vr_retro.h)\n"
 
 // per-pixel lights, normal maps, ambient, wounds, morphs
@@ -2303,7 +2314,7 @@ QVR_FROST_SURFACE \
 "		result.rgb += glowColor * abs(in_glow) * (pow(rim, 2.0) * 1.1 + (in_glow > 0. ? 0.08 : 0.12));\n" \
 "	}\n" \
 "\tfloat enchantRim = 1.0 - abs(dot(normalize(in_nor), normalize(-in_pos)));\n" \
-"\tresult.rgb += instances[in_instance].Enchant.rgb * (0.12 + 1.1 * enchantRim * enchantRim);\n" \
+"\tresult.rgb += mix(instances[in_instance].Enchant.rgb, instances[in_instance].AmmoEnchant.rgb, in_magazine) * (0.12 + 1.1 * enchantRim * enchantRim);\n" \
 "	result.rgb += morphSeam; // QVR: a morph's glowing seam\n" \
 "	if (!morphShown) // QVR: this model is not there yet (or any more) in a morph\n" \
 "		discard;\n"

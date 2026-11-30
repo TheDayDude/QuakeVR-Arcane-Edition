@@ -26,6 +26,8 @@
 #include "vr_hands.hpp"
 #include "vr_view.hpp"
 
+namespace qvr::rails { struct Rail; }
+
 namespace qvr::flashlight
 {
 
@@ -40,7 +42,7 @@ void noteGameHands(const hands::State& s);
 
 // Once per frame, as the view is set up: moves the lamp, places its model in `ve` and lights its
 // beam.
-void setupView(const hands::State& s, view::ViewEntity& ve);
+void setupView(const hands::State& s, view::ViewEntity& ve, view::ViewEntity& ghost);
 
 // The cord (vr_flashlight_cord), in each eye's opaque scene (VR_DrawSceneOpaque): lit, depth-tested.
 void drawOpaque();
@@ -76,6 +78,7 @@ void lateGrips();
 void reset();
 // Player field/level parm persistence. Transient poses and model pointers are rebuilt.
 void saveState();
+float railSlide(int hand, const rails::Rail& rail);
 void restoreState();
 
 // Whether `hand` holds the flashlight: that hand does not force grab (its move tells the server,

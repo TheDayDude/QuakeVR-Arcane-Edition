@@ -14,6 +14,7 @@
 #include "vr_mem.hpp"
 #include "vr_text3d.hpp"
 #include "vr_flashlight.hpp"
+#include "vr_rail_optics.hpp"
 #include "vr_weaponfx.hpp"
 #include "vr_profile.hpp"
 #include "vr_retro.hpp"
@@ -2543,6 +2544,7 @@ extern "C" void VR_DrawSceneTranslucent()
     }
 
     text3d::drawTranslucent(); // the floating texts, the wrist log (vr_text3d.cpp)
+    railoptics::draw();
     flashlight::drawTranslucent(); // the flashlight's visible beam (vr_flashlight.cpp)
     weaponfx::drawTranslucent(); // the bullet tracers (vr_weaponfx.cpp)
     lines::drawInScene();          // the lightning's arcs (vr_shock.cpp), depth-tested

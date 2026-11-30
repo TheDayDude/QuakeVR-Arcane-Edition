@@ -8,6 +8,7 @@ void(float h,entity e,float locked) ADVR_FGSet = {
 };
 float(entity e) ADVR_FGEligible = {
     if(e==world || e.fg_state || !e.model || e.solid==SOLID_NOT)return 0;
+    if(e.classname=="advr_rail_sight")return !e.owner && !e.advr_sight_record && time>=e.advr_cooldown;
     if(e.classname=="advr_reload_round")return !e.advr_round_holder && time>=e.advr_cooldown;
     if(e.classname=="advr_dropped_weapon")return e.weaponinst!=world;
     return !deathmatch && !coop && e.touch==item_touch && e.touch2==weapon_touch && (e.flags & FL_ITEM) && !(e.estate & ESTATE_BLOCK) && e.attack_finished<=time;
@@ -49,7 +50,10 @@ void() ADVR_FGFlight = {
         ADVR_FGRestore(e);ADVR_FGSet(h,world,0);
         // The selection trigger must be released before the caught gun can fire.
         self.advr_fg_rearm[h]=1;
-        if(e.classname=="advr_reload_round")ADVR_ManualCatch(e,h);
+        if(e.classname=="advr_rail_sight"){
+            self.advr_sight_bytrigger[h]=0;self.advr_sight_detached[h]=world;
+            ADVR_SightCatch(e,h);
+        }else if(e.classname=="advr_reload_round")ADVR_ManualCatch(e,h);
         else if(e.classname=="advr_dropped_weapon")ADVR_Catch(e,h);
         else{
             self.advr_pickup_hand=h+1;oldother=other;self=e;other=player;e.touch();

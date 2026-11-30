@@ -16,6 +16,7 @@
 #include "vr_progs.hpp"
 #include "vr_protocol.hpp"
 #include "vr_server.hpp"
+#include "vr_view.hpp"
 #include "vr_client.hpp"
 #include "vr_worldtext.hpp"
 #include "vr_weapons.hpp"
@@ -159,6 +160,9 @@ int enchantCode(edict_t* record,edict_t* player=nullptr)
 {
     if(!record || !bindings().isAdVrProgs)return 0;
     const FieldOffsets& f=fields();
+    if(player && fieldFloatOr(record,f.advr_kind,0.f)==17.f && player->v.health>0 &&
+       fieldFloatOr(player,f.mana,0.f)>=1.f && (player->v.button0 || fieldFloatOr(player,f.button3,0.f)) &&
+       (weaponInst(player,f.advr_main)==record || weaponInst(player,f.advr_off)==record))return 251; // bright blue
     if(fieldFloatOr(record,f.advr_nether_until,0.f)>qcvm->time)return 6; // dedicated Hell Sword flame code
     if(player && weaponInst(player,f.advr_enchant_record)==record) {
         const int pending=static_cast<int>(fieldFloatOr(player,f.advr_enchant_spell,0.f))+1;
@@ -173,6 +177,17 @@ int enchantCode(edict_t* record,edict_t* player=nullptr)
     if(type==10)return 1; // unused zero-strength codes preserve the byte protocol
     if(type==11)return 2;
     return type>=1 && type<=8 ? (type & 7) | (31<<3) : 0;
+}
+
+// The first loaded package is the next ammunition fired. Its infusion is permanent.
+int ammoEnchantCode(edict_t* record)
+{
+    if(!record || !bindings().isAdVrProgs || fields().advr_ammo<0 ||
+       fieldFloatOr(record,fields().wi_clip,0.f)<=0.f)return 0;
+    const char* ammo=PR_GetString(fieldInt(record,fields().advr_ammo));
+    if(strlen(ammo)<4)return 0;
+    const int type=ammo[2]>='0' && ammo[2]<='8' ? ammo[2]-'0' : 0;
+    return type ? (type&7)|(31<<3) : 0;
 }
 
 // World entities carry their own missile enchantment, or a subtle frost sheen.
@@ -561,7 +576,8 @@ extern "C" void VR_ReadMoveExtras(client_t* client)
         static_cast<float>(withPreviousBits(bits.received, bits.previousFrame) | tracked | busy | secondary | primary));
     setFieldVec(ent, f.teleport_target, move.teleportTarget);
     setFieldFloat(ent, f.offhand_hotspot, move.hotspots[0]);
-    setFieldFloat(ent, f.sawcord, move.sawCord);
+    setFieldFloat(ent, f.sawcord, move.sawCord & 15);
+    setFieldFloat(ent, f.advr_tome_pick, move.sawCord >> 4);
     setFieldFloat(ent, f.handdrop, move.handDrop & 15);
     setFieldFloat(ent, f.advr_magic_buttons, move.handDrop >> 4);
     setFieldFloat(ent, f.advr_magic_sticks, move.vrBits0 >> 14);
@@ -671,6 +687,8 @@ extern "C" void VR_CalcStats(client_t* client, int* statsi, float* statsf)
     stat(STAT_QVR_MAGIC_TOMES, f.advr_tome_flags);
     statsi[STAT_QVR_ENCHANT_MAIN]=enchantCode(inst(f.weaponinst),ent);
     statsi[STAT_QVR_ENCHANT_OFF]=enchantCode(inst(f.weaponinst2),ent);
+    statsi[STAT_QVR_AMMO_ENCHANT_MAIN]=ammoEnchantCode(inst(f.weaponinst));
+    statsi[STAT_QVR_AMMO_ENCHANT_OFF]=ammoEnchantCode(inst(f.weaponinst2));
     for(int group=0;group<2;group++) {
         int packed=0;
         if(f.advr_favorites>=0)for(int i=0;i<4;i++)
@@ -727,6 +745,7 @@ extern "C" void VR_CalcStats(client_t* client, int* statsi, float* statsf)
         stat(STAT_QVR_HOLSTERWEAPONFLAGS0 + i, holsterFlags[i]);
         statsf[STAT_QVR_HOLSTERWEAPONCLIP0 + i] = clip(holsterInst[i]);
         statsi[STAT_QVR_ENCHANT_HOLSTER0+i]=enchantCode(inst(holsterInst[i]));
+        statsi[STAT_QVR_AMMO_ENCHANT_HOLSTER0+i]=ammoEnchantCode(inst(holsterInst[i]));
         statsi[STAT_QVR_HOLSTERWEAPONUID0 + i] = weaponUid(inst(holsterInst[i])); // (its blood drawn holstered: vr_wounds.cpp)
     }
 }
@@ -1120,6 +1139,7 @@ void adTest_f()
         for(int i=1;i<cl.num_entities;i++)if(const auto* e=qvr::client::entityVr(i);e && e->enchant)world++;
         Con_Printf("ENCHANT PROBE main=%d off=%d holster=%d world=%d\n",cl.stats[STAT_QVR_ENCHANT_MAIN],
             cl.stats[STAT_QVR_ENCHANT_OFF],cl.stats[STAT_QVR_ENCHANT_HOLSTER0],world);
+        Con_Printf("AMMO ENCHANT PROBE main=%d off=%d holster=%d\n",cl.stats[STAT_QVR_AMMO_ENCHANT_MAIN],cl.stats[STAT_QVR_AMMO_ENCHANT_OFF],cl.stats[STAT_QVR_AMMO_ENCHANT_HOLSTER0]);
         return;
     }
     if(Cmd_Argc()>1 && !strcmp(Cmd_Argv(1),"magicfxprobe")) {
@@ -1232,6 +1252,16 @@ void adTest_f()
         else if(!strcmp(Cmd_Argv(1), "elderview")) fixture = "ADVR_TestElderView";
         else if(!strcmp(Cmd_Argv(1), "frostvolumeview")) fixture = "ADVR_TestFrostVolumeView";
         else if(!strcmp(Cmd_Argv(1), "frostssg")) fixture = "ADVR_TestFrostSsg";
+        else if(!strcmp(Cmd_Argv(1), "judicator")) fixture="ADVR_TestJudicator";
+        else if(!strcmp(Cmd_Argv(1), "judicatorview")) fixture="ADVR_TestJudicatorView";
+        else if(!strcmp(Cmd_Argv(1), "mace")) fixture="ADVR_TestMace";
+        else if(!strcmp(Cmd_Argv(1), "maceview")) fixture="ADVR_TestMaceView";
+        else if(!strcmp(Cmd_Argv(1), "flail")) fixture="ADVR_TestFlail";
+        else if(!strcmp(Cmd_Argv(1), "flaildual")) fixture="ADVR_TestFlailDual";
+        else if(!strcmp(Cmd_Argv(1), "flailview")) fixture="ADVR_TestFlailView";
+        else if(!strcmp(Cmd_Argv(1), "reloadspell")) fixture = "ADVR_TestReloadSpell";
+        else if(!strcmp(Cmd_Argv(1), "reloadview")) fixture = "ADVR_TestReloadView";
+        else if(!strcmp(Cmd_Argv(1), "tomepages")) { if(!view::testTomePageRays())Host_Error("Tome page ray test failed"); fixture = "ADVR_TestTomePages"; }
         else if(!strcmp(Cmd_Argv(1), "magicqol")) fixture = "ADVR_TestMagicQoL";
         else if(!strcmp(Cmd_Argv(1), "netherview")) fixture = "ADVR_TestNetherView";
         else if(!strcmp(Cmd_Argv(1), "runeabilityview")) fixture = "ADVR_TestRuneAbilityView";
@@ -1261,6 +1291,7 @@ void adTest_f()
         else if(!strcmp(Cmd_Argv(1), "pouchinput")) fixture = "ADVR_TestPouchInput";
         else if(!strcmp(Cmd_Argv(1), "magicview")) fixture = "ADVR_TestMagicView";
         else if(!strcmp(Cmd_Argv(1), "fury")) fixture = "ADVR_TestFury";
+        else if(!strcmp(Cmd_Argv(1), "railsights")) fixture = "ADVR_TestRailSights";
         else if(!strcmp(Cmd_Argv(1), "range")) fixture = "ADVR_TestRange";
         else if(!strcmp(Cmd_Argv(1), "crossbow")) fixture = "ADVR_TestCrossbow";
         else if(!strcmp(Cmd_Argv(1), "crossbowsaved")) fixture = "ADVR_TestCrossbowSaved";
@@ -1411,7 +1442,12 @@ void adPlasmaDefaults()
 cvar_t adCrossbowVersion{"advr_crossbow_version", "0", CVAR_ARCHIVE};
 void adCrossbowDefaults()
 {
-    if(adCrossbowVersion.value >= 4.f) return;
+    if(adCrossbowVersion.value >= 6.f) return;
+    // Bring the forward handle back to the tracked hand, closer to the bolt.
+    Cvar_SetValueQuick(weapons::cvar(27, weapons::Key::OffsetX), -1.5f);
+    if(adCrossbowVersion.value >= 4.f) {
+        Cvar_SetValueQuick(&adCrossbowVersion, 6.f); weapons::resetCaches(); return;
+    }
     if(adCrossbowVersion.value >= 1.f) {
         using weapons::Key;
         if(adCrossbowVersion.value < 3.f) {
@@ -1425,7 +1461,7 @@ void adCrossbowDefaults()
             Cvar_SetValueQuick(weapons::cvar(27, Key::key), value);
 #include "vr_ad_crossbow.inc"
 #undef AD_CROSSBOW_SETTING
-        Cvar_SetValueQuick(&adCrossbowVersion, 4.f);
+        Cvar_SetValueQuick(&adCrossbowVersion, 6.f);
         weapons::resetCaches();
         return;
     }
@@ -1436,8 +1472,78 @@ void adCrossbowDefaults()
 #define AD_CROSSBOW_SETTING(key, value) Cvar_SetValueQuick(weapons::cvar(27, Key::key), value);
 #include "vr_ad_crossbow.inc"
 #undef AD_CROSSBOW_SETTING
-    Cvar_SetValueQuick(&adCrossbowVersion, 4.f);
+    Cvar_SetValueQuick(&adCrossbowVersion, 6.f);
     weapons::resetCaches();
+}
+cvar_t adJudicatorVersion{"advr_judicator_version","0",CVAR_ARCHIVE};
+void adJudicatorDefaults()
+{
+    if(adJudicatorVersion.value >= 2.f) return;
+    using Key = weapons::Key;
+    const int slot = 35;
+    if(adJudicatorVersion.value >= 1.f)
+    {
+#define AD_JUDICATOR_SETTING(key, value) \
+        if constexpr(Key::key == Key::HandOnlyX || Key::key == Key::HandOnlyZ || \
+                     Key::key == Key::Hotspot1X || Key::key == Key::Hotspot1Z) \
+            Cvar_SetValueQuick(weapons::cvar(slot, Key::key), value);
+#include "vr_ad_judicator.inc"
+#undef AD_JUDICATOR_SETTING
+        Cvar_SetValueQuick(&adJudicatorVersion, 2.f);
+        weapons::resetCaches();
+        return;
+    }
+    weapons::stopInheriting(slot);
+    for(int k=0;k<static_cast<int>(Key::Count);++k)
+        Cvar_SetQuick(weapons::cvar(slot,static_cast<Key>(k)),weapons::cvar(19,static_cast<Key>(k))->string);
+    Cvar_SetQuick(weapons::cvar(slot,Key::ID),"progs/advr_judicator.mdl");
+#define AD_JUDICATOR_SETTING(key,value) Cvar_SetValueQuick(weapons::cvar(slot,Key::key),value);
+#include "vr_ad_judicator.inc"
+#undef AD_JUDICATOR_SETTING
+    Cvar_SetValueQuick(&adJudicatorVersion,2.f);weapons::resetCaches();
+}
+cvar_t adMaceVersion{"advr_mace_version","0",CVAR_ARCHIVE};
+void adMaceDefaults()
+{
+    if(adMaceVersion.value>=1.f)return;
+    using Key=weapons::Key;
+    for(int slot : {34}) {
+        weapons::stopInheriting(slot);
+        for(int k=0;k<static_cast<int>(Key::Count);++k)
+            Cvar_SetQuick(weapons::cvar(slot,static_cast<Key>(k)),weapons::cvar(28,static_cast<Key>(k))->string);
+        Cvar_SetQuick(weapons::cvar(slot,Key::ID),"progs/advr_mace.mdl");
+#define AD_MACE_SETTING(key,value) Cvar_SetValueQuick(weapons::cvar(slot,Key::key),value);
+#include "vr_ad_mace.inc"
+#undef AD_MACE_SETTING
+    }
+    Cvar_SetValueQuick(&adMaceVersion,1.f);weapons::resetCaches();
+}
+cvar_t adFlailVersion{"advr_flail_version","0",CVAR_ARCHIVE};
+void adFlailDefaults()
+{
+    if(adFlailVersion.value>=2.f)return;
+    using Key=weapons::Key;
+    if(adFlailVersion.value>=1.f) {
+        for(int slot : {32,33}) {
+            Cvar_SetValueQuick(weapons::cvar(slot,Key::HandOnlyX),0.f);
+            Cvar_SetValueQuick(weapons::cvar(slot,Key::HandOnlyY),0.f);
+            Cvar_SetValueQuick(weapons::cvar(slot,Key::HandOnlyZ),0.f);
+#define AD_FLAIL_SETTING(key,value) if(Key::key==Key::MuzzleAnchorVertex || Key::key==Key::MuzzleOffsetX || Key::key==Key::MuzzleOffsetY || Key::key==Key::MuzzleOffsetZ) Cvar_SetValueQuick(weapons::cvar(slot,Key::key),value);
+#include "vr_ad_flail.inc"
+#undef AD_FLAIL_SETTING
+        }
+        Cvar_SetValueQuick(&adFlailVersion,2.f);weapons::resetCaches();return;
+    }
+    for(int slot : {32,33}) {
+        weapons::stopInheriting(slot);
+        for(int k=0;k<static_cast<int>(Key::Count);++k)
+            Cvar_SetQuick(weapons::cvar(slot,static_cast<Key>(k)),weapons::cvar(19,static_cast<Key>(k))->string);
+        Cvar_SetQuick(weapons::cvar(slot,Key::ID),slot==32 ? "progs/advr_flail.mdl" : "progs/advr_flail_world.mdl");
+#define AD_FLAIL_SETTING(key,value) Cvar_SetValueQuick(weapons::cvar(slot,Key::key),value);
+#include "vr_ad_flail.inc"
+#undef AD_FLAIL_SETTING
+    }
+    Cvar_SetValueQuick(&adFlailVersion,2.f);weapons::resetCaches();
 }
 cvar_t adTomeVersion{"advr_tome_version", "0", CVAR_ARCHIVE};
 void adTomeDefaults()
@@ -1461,16 +1567,21 @@ void adTomeDefaults()
 cvar_t adFuryVersion{"advr_fury_version", "0", CVAR_ARCHIVE};
 void adFuryDefaults()
 {
-    if(adFuryVersion.value >= 2.f) return;
+    if(adFuryVersion.value >= 4.f) return;
+    if(adFuryVersion.value >= 2.f) {
+        // Upper-handle grip with clearance below the guard for the fingers.
+        for(int slot : {29,30}) Cvar_SetValueQuick(weapons::cvar(slot, weapons::Key::HandOnlyZ), 4.8f);
+        Cvar_SetValueQuick(&adFuryVersion, 4.f); weapons::resetCaches(); return;
+    }
     using weapons::Key;
     if(adFuryVersion.value >= 1.f) {
-        for(int slot : {29,30}) Cvar_SetValueQuick(weapons::cvar(slot, Key::HandOnlyZ), 1.8f);
+        for(int slot : {29,30}) Cvar_SetValueQuick(weapons::cvar(slot, Key::HandOnlyZ), 4.8f);
         Cvar_SetValueQuick(weapons::cvar(30, Key::MuzzleOffsetX), 0.f);
         // The updated model reverses variant two about its grip; refresh its contact calibration.
 #define AD_FURY_SETTING(key, value) if(Key::key==Key::MuzzleAnchorVertex || Key::key==Key::MuzzleOffsetX || Key::key==Key::MuzzleOffsetY || Key::key==Key::MuzzleOffsetZ) Cvar_SetValueQuick(weapons::cvar(30, Key::key), value);
 #include "vr_ad_fury2.inc"
 #undef AD_FURY_SETTING
-        Cvar_SetValueQuick(&adFuryVersion, 2.f); weapons::resetCaches(); return;
+        Cvar_SetValueQuick(&adFuryVersion, 4.f); weapons::resetCaches(); return;
     }
     for(int slot : {29, 30}) {
         weapons::stopInheriting(slot);
@@ -1487,7 +1598,7 @@ void adFuryDefaults()
 #undef AD_FURY_SETTING
         }
     }
-    Cvar_SetValueQuick(&adFuryVersion, 2.f); weapons::resetCaches();
+    Cvar_SetValueQuick(&adFuryVersion, 4.f); weapons::resetCaches();
 }
 cvar_t adHammerVersion{"advr_hammer_version", "0", CVAR_ARCHIVE};
 void adHammerDefaults()
@@ -1553,7 +1664,12 @@ cvar_t adFlashlightVersion{"advr_flashlight_version", "0", CVAR_ARCHIVE};
 cvar_t adBalanceVersion{"advr_balance_version", "0", CVAR_ARCHIVE};
 cvar_t adBaseVersion{"advr_base_models_version","0",CVAR_ARCHIVE};
 void adBaseDefaults(){
-    if(adBaseVersion.value>=13.f)return;
+    if(adBaseVersion.value>=14.f)return;
+    // Turn the shotgun support hand eight degrees counterclockwise in its grip frame.
+    Cvar_SetValueQuick(weapons::cvar(1,weapons::Key::TwoHFixedHandYaw),-37.f);
+    if(adBaseVersion.value>=13.f){
+        Cvar_SetValueQuick(&adBaseVersion,14.f);weapons::resetCaches();return;
+    }
     using weapons::Key;
     // Apply only the rocket-launcher revision to existing calibrated profiles.
     Cvar_SetValueQuick(weapons::cvar(6,Key::Scale),.92f);
@@ -1562,19 +1678,19 @@ void adBaseDefaults(){
     Cvar_SetValueQuick(weapons::cvar(6,Key::SpringSwing),1.60f);
     Cvar_SetValueQuick(weapons::cvar(6,Key::SpringTwoHanded),1.75f);
     if(adBaseVersion.value>=12.f){
-        Cvar_SetValueQuick(&adBaseVersion,13.f);weapons::resetCaches();return;
+        Cvar_SetValueQuick(&adBaseVersion,14.f);weapons::resetCaches();return;
     }
     if(adBaseVersion.value>=11.f){
-        Cvar_SetValueQuick(weapons::cvar(1,Key::TwoHFixedHandYaw),-45.f);
+        Cvar_SetValueQuick(weapons::cvar(1,Key::TwoHFixedHandYaw),-37.f);
         Cvar_SetValueQuick(weapons::cvar(1,Key::Hotspot1X),9.f);
-        Cvar_SetValueQuick(&adBaseVersion,13.f);weapons::resetCaches();return;
+        Cvar_SetValueQuick(&adBaseVersion,14.f);weapons::resetCaches();return;
     }
 #define AD_BASE_ID(slot, name) weapons::stopInheriting(slot); Cvar_SetQuick(weapons::cvar(slot,Key::ID),name);
 #define AD_BASE_SETTING(slot,key,value) Cvar_SetValueQuick(weapons::cvar(slot,Key::key),value);
 #include "vr_ad_base.inc"
 #undef AD_BASE_ID
 #undef AD_BASE_SETTING
-    Cvar_SetValueQuick(&adBaseVersion,13.f);weapons::resetCaches();
+    Cvar_SetValueQuick(&adBaseVersion,14.f);weapons::resetCaches();
 }
 void adDefaults_f()
 {
@@ -1583,7 +1699,7 @@ void adDefaults_f()
         Cvar_SetValueQuick(&vr_ad_manual_version,2.f);
     }
     if(cmd_source == src_command && vr_ad_manual_version.value < 1.f){Cvar_SetValueQuick(&vr_reload_mode,3.f);Cvar_SetValueQuick(&vr_ad_manual_version,2.f);}
-    adGrabDefaults(); adCrossbowDefaults(); adHammerDefaults(); adFuryDefaults(); adTomeDefaults();
+    adFlailDefaults(); adGrabDefaults(); adCrossbowDefaults(); adHammerDefaults(); adMaceDefaults(); adJudicatorDefaults(); adFuryDefaults(); adTomeDefaults();
     if(cmd_source != src_command) return;
     if(adFlashlightVersion.value < 1.f) {
         Cvar_SetValueQuick(&vr_flashlight, 1.f);
@@ -1597,6 +1713,13 @@ void adDefaults_f()
         Cvar_SetValueQuick(&vr_flashlight_out, -0.05f);
         Cvar_SetValueQuick(&vr_flashlight_tilt, -5.f);
         Cvar_SetValueQuick(&adFlashlightVersion, 2.f);
+    }
+    if(adFlashlightVersion.value < 3.f) {
+        Cvar_SetValueQuick(&vr_flashlight_auto_gun, 1.f);
+        for(const int slot : {1, 3, 4, 25, 26})
+            Cvar_SetValueQuick(weapons::cvar(slot, weapons::Key::TorchClip), 1.f);
+        weapons::resetCaches();
+        Cvar_SetValueQuick(&adFlashlightVersion, 3.f);
     }
     if(adBalanceVersion.value < 1.f) {
         Cvar_SetValueQuick(&vr_parry_stamina_max, 125.f);
@@ -1656,6 +1779,7 @@ void init()
     Cvar_RegisterVariable(&adWidowModelVersion);
     Cvar_RegisterVariable(&adGrabVersion);
     Cvar_RegisterVariable(&adCrossbowVersion);
+    Cvar_RegisterVariable(&adFlailVersion); Cvar_RegisterVariable(&adMaceVersion); Cvar_RegisterVariable(&adJudicatorVersion);
     Cvar_RegisterVariable(&adHammerVersion);
     Cvar_RegisterVariable(&adFuryVersion);
     Cvar_RegisterVariable(&adTomeVersion);
@@ -1676,4 +1800,5 @@ void onSpawnServerAfterLoad()
 }
 
 } // namespace qvr::server
+
 

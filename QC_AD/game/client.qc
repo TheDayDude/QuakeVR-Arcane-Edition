@@ -886,6 +886,30 @@ void(entity targ) Client_LadderSounds =
 		sound (targ, CHAN_BODY, targ.entladder.noise4, 1, ATTN_NORM);
 };
 
+// The grave lid can stop the VR hull before it overlaps the trigger above it.
+void() Client_OpenNecrokeepGrave =
+{
+	entity player, lidTrigger, oldActivator;
+
+	if (mapname != "ad_necrokeep" || self.entladder.mdl != "*322")
+		return;
+	// Wait until the player is near the underside of the lid (z = 480).
+	if (self.origin_z + self.maxs_z < 476)
+		return;
+
+	lidTrigger = find(world, target, "gotout0");
+	if (lidTrigger.classtype != CT_TRIGONCE || lidTrigger.estate != ESTATE_ON)
+		return;
+
+	player = self;
+	oldActivator = activator;
+	self = lidTrigger;
+	activator = player;
+	self.estate_use();
+	self = player;
+	activator = oldActivator;
+};
+
 //----------------------------------------------------------------------
 // PlayerPreThink - Called every frame before physics are run
 //----------------------------------------------------------------------
@@ -1052,6 +1076,7 @@ void() PlayerPreThink =
 		}
 		// Is jump key being pressed?
 		else if (self.button2) {
+			Client_OpenNecrokeepGrave();
 			// Reset velocity upwards and all sideways movement
 			// so that the player stays on the ladder and climbs
 			// straight up with very little sidways movement
@@ -1162,6 +1187,9 @@ void() PlayerPostThink =
 	}
 
 	// Special systems that pause the QC/Game
+	if (intermission_running > 0 || secloc_running > 0 || cinematic_running > 0) {
+        ADVR_SawStopAudio(1);ADVR_SawStopAudio(0);
+    }
 	if (intermission_running > 0) return;
 	if (secloc_running > 0) return;
 	if (cinematic_running > 0) {
@@ -1280,7 +1308,7 @@ void() PlayerPostThink =
 	}
 	
 	if (self.deadflag) {
-        if(ADVR_Tracked()){ADVR_SawAudio(1);ADVR_SawAudio(0);}
+        if(ADVR_Tracked()){ADVR_SawStopAudio(1);ADVR_SawStopAudio(0);}
         return;
     }
 

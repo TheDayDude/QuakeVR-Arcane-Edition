@@ -67,6 +67,8 @@
 #include "vr_ragdoll.hpp"
 #include "vr_weapons.hpp"
 #include "vr_units.hpp"
+#include "vr_timescale.hpp"
+#include "Zancle/Math/Remainder.hpp"
 #include "vr_view.hpp"
 
 #include "Zancle/Algorithm/AnyOf.hpp"
@@ -1545,6 +1547,10 @@ void addPropShapes(edict_t* ent, int num, qmodel_t* model, const glm::vec3& lo, 
     {
         def.filter.maskBits |= catReach; // pushed and held up by the empty hands and the held weapons (syncReach)
     }
+    // Rail accessories are too small to obstruct the player's body. They still
+    // meet the world, other props and hands when dropped.
+    if(!strcmp(PR_GetString(ent->v.classname), "advr_rail_sight"))
+        def.filter.maskBits &= ~catPlayer;
     def.density = densityOf(ent, model);
     def.baseMaterial.restitution = isSoft(ent, model) ? 0.f : CLAMP(0.f, vr_throw_restitution.value, 1.f);
     def.enableContactEvents = !held;
@@ -1597,8 +1603,10 @@ void addPropShapes(edict_t* ent, int num, qmodel_t* model, const glm::vec3& lo, 
     {
         return Kind::None;
     }
-    if((!strcmp(PR_GetString(ent->v.classname),"advr_reload_round") || !strcmp(PR_GetString(ent->v.classname),"advr_magic_charge") || !strcmp(PR_GetString(ent->v.classname),"advr_frost_cone_light") || !strcmp(PR_GetString(ent->v.classname),"advr_necrotic_ray")) &&
+    if((!strcmp(PR_GetString(ent->v.classname),"advr_rail_sight") || !strcmp(PR_GetString(ent->v.classname),"advr_sight_preview") || !strcmp(PR_GetString(ent->v.classname),"advr_reload_round") || !strcmp(PR_GetString(ent->v.classname),"advr_magic_charge") || !strcmp(PR_GetString(ent->v.classname),"advr_frost_cone_light") || !strcmp(PR_GetString(ent->v.classname),"advr_necrotic_ray")) &&
         movetype==MOVETYPE_NONE && ent->v.solid==SOLID_NOT)return Kind::None;
+    // The spectral reload hand must never acquire a physical body.
+    if(!strcmp(model->name, "progs/advr_reload_hand.mdl"))return Kind::None;
     if(num < static_cast<int>(carried.size()) && carried[num])
     {
         return Kind::Held;
@@ -5052,6 +5060,24 @@ void makeReach(
     {
         return true;
     }
+    // Recheck each step (also used by reach sweeps): expiry restores existing contacts.
+    // Match the weapon record UID, so the other gun and a replacement gun still collide.
+    const auto& f = fields();
+    if((hb.key.what == World::ReachKey::Weapon || hb.key.what == World::ReachKey::Capsule) &&
+        f.advr_eject_player >= 0 && f.advr_eject_until >= 0 && f.advr_eject_uid >= 0 && f.wi_uid >= 0 &&
+        fieldInt(e, f.advr_eject_player) == EDICT_TO_PROG(EDICT_NUM(player)) &&
+        fieldFloat(e, f.advr_eject_until) > qcvm->time)
+    {
+        const int recordField = &hb == &world->hands[static_cast<size_t>(player)][1] ? f.advr_main : f.advr_off;
+        if(recordField >= 0)
+        {
+            edict_t* record = PROG_TO_EDICT(fieldInt(EDICT_NUM(player), recordField));
+            if(!record->free && fieldFloat(record, f.wi_uid) == fieldFloat(e, f.advr_eject_uid))
+            {
+                return true;
+            }
+        }
+    }
     return grenade && e->v.owner == EDICT_TO_PROG(EDICT_NUM(player)) && qcvm->time - s.born < 0.25;
 }
 
@@ -8047,6 +8073,7 @@ void registerCommands()
     return fields().vr_rigid >= 0 && sv.worldmodel; // (a mod without .vr_rigid has no rigid bodies)
 }
 
+#include "vr_ad_flail_physics.inc"
 } // namespace
 
 namespace qvr::box3d
@@ -10504,6 +10531,7 @@ extern "C" void VR_PhysicsFrameEnd(void)
         shoveBumped(dt);
         unstickProps();
     }
+    adflail::syncFlails(dt);
     const double t1 = Sys_DoubleTime();
     const int awakeBefore = b3World_GetAwakeBodyCount(world->id);
 
@@ -10532,10 +10560,12 @@ extern "C" void VR_PhysicsFrameEnd(void)
             addProfile(world->stepProfile, b3World_GetProfile(world->id));
             limitPushes(dt / static_cast<float>(pieces));
             world->steps++;
+            adflail::noteFlailHits(b3World_GetContactEvents(world->id));
             touches(impacts);
             traceGibContacts();
         }
     }
+    adflail::callFlailHits();
     const double t2 = Sys_DoubleTime();
     world->stepTime += t2 - t1;
     world->stepTimeMax = za::max(world->stepTimeMax, t2 - t1);
@@ -11100,3 +11130,7 @@ int ragdollHeadAt(int num, const glm::vec3& at, float neck)
 }
 
 } // namespace qvr::box3d
+
+namespace qvr::box3d {
+#include "vr_ad_flail_queries.inc"
+}

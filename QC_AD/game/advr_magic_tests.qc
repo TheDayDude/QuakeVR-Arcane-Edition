@@ -65,7 +65,7 @@ void() ADVR_TestGuidance = {
 };
 void() ADVR_TestMagic = {
     local entity book,p,foe,shot,player;local float oldframe,i,before;local vector head;
-    player=self;oldframe=frametime;ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=1791;ADVR_TestGuidance();book=self.advr_off;
+    player=self;oldframe=frametime;ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=18175;ADVR_TestGuidance();book=self.advr_off;
     ADVR_Assert(self.mana==30 && self.advr_mana_seen,"first tome grants thirty mana");
     foe=spawn();foe.classtype=CT_MONSKULLW;setorigin(foe,self.origin+'0 0 16');
     ADVR_Assert(ADVR_LootType(foe,0,0)==IT_AXE+ADVR_TOME*65536,"Skull Wizard loot is a tome");
@@ -170,6 +170,26 @@ void() ADVR_TestMagicState = {
     bprint("ADVR MAGIC STATE PASS: tome and mana retained across save/load\n");
 };
 
+void() ADVR_TestManaPotion = {
+    local entity player,p,oldother;
+    local float hp;
+    player=self;oldother=other;ADVR_MagicInit(player);hp=player.health;
+    p=spawn();self=p;item_mana_potion();other=player;
+    player.mana=10;ADVR_ManaPotionTouch();
+    ADVR_Assert(player.mana==25 && player.health==hp,"mana potion grants fifteen without healing");
+    ADVR_Assert(p.solid==SOLID_NOT,"successful mana pickup hides potion");remove(p);
+    p=spawn();self=p;item_mana_potion();other=player;
+    player.mana=player.advr_mana_max-5;ADVR_ManaPotionTouch();
+    ADVR_Assert(player.mana==player.advr_mana_max,"mana potion clamps to capacity");remove(p);
+    p=spawn();self=p;item_mana_potion();other=player;
+    ADVR_ManaPotionTouch();
+    ADVR_Assert(!p.attack_finished,"full mana leaves potion available");
+    player.mana=10;player.health=0;ADVR_ManaPotionTouch();
+    ADVR_Assert(player.mana==10 && !p.attack_finished,"dead players cannot consume mana potions");
+    player.health=hp;remove(p);self=player;other=oldother;
+    bprint("ADVR MANA POTION PASS: fifteen mana, capacity, full mana, dead players and health unchanged\n");
+};
+
 void() ADVR_TestProgression = {
     local entity player,book,second,debug,foe,power;
     local float i,first,oldframe,oldconfig,code,key;
@@ -178,13 +198,13 @@ void() ADVR_TestProgression = {
     book=ADVR_Record(IT_AXE);book.advr_kind=ADVR_TOME;
     ADVR_Assert(!self.advr_known && self.advr_mana_max==50,"new player has no spells and fifty capacity");
     ADVR_TomePickup(self,book);first=self.advr_known;
-    ADVR_Assert((first==1 || first==2 || first==4 || first==8 || first==16 || first==32 || first==64 || first==128 || first==512 || first==1024) && self.mana==30,"first standard tome teaches exactly one spell and grants thirty mana");
+    ADVR_Assert((first==1 || first==2 || first==4 || first==8 || first==16 || first==32 || first==64 || first==128 || first==512 || first==1024 || first==16384) && self.mana==30,"first standard tome teaches exactly one spell and grants thirty mana");
     ADVR_TomePickup(self,book);
     ADVR_Assert(self.advr_known==first && self.mana==30,"same physical tome cannot teach or refill twice");
     self.advr_off=book;self.button3=1;ADVR_MagicSelect();self.button3=0;ADVR_MagicSelect();
     ADVR_Assert(first & pow(2,self.advr_spell),"selection skips unknown spells");
     debug=ADVR_Record(IT_AXE);debug.advr_kind=ADVR_DEBUGTOME;ADVR_TomePickup(self,debug);
-    ADVR_Assert(ADVR_SpellMask(self,debug)==1791 && self.advr_known==first,"debug exposes all spells without learning them");
+    ADVR_Assert(ADVR_SpellMask(self,debug)==32767 && self.advr_known==first,"debug exposes all spells without learning them");
     second=ADVR_Record(IT_AXE);second.advr_kind=ADVR_TOME;ADVR_TomePickup(self,second);
     second=ADVR_Record(IT_AXE);second.advr_kind=ADVR_TOME;ADVR_TomePickup(self,second);
     second=ADVR_Record(IT_AXE);second.advr_kind=ADVR_TOME;ADVR_TomePickup(self,second);
@@ -194,7 +214,8 @@ void() ADVR_TestProgression = {
     second=ADVR_Record(IT_AXE);second.advr_kind=ADVR_TOME;ADVR_TomePickup(self,second);
     second=ADVR_Record(IT_AXE);second.advr_kind=ADVR_TOME;ADVR_TomePickup(self,second);
     second=ADVR_Record(IT_AXE);second.advr_kind=ADVR_TOME;ADVR_TomePickup(self,second);
-    ADVR_Assert(self.advr_known==1791 && ADVR_SpellMask(self,book)==1791,"ten new tomes teach all spells, visible in first tome");
+    second=ADVR_Record(IT_AXE);second.advr_kind=ADVR_TOME;ADVR_TomePickup(self,second);
+    ADVR_Assert(self.advr_known==18175 && ADVR_SpellMask(self,book)==18175,"eleven new tomes teach all spells, visible in first tome");
     self.mana=49;foe=spawn();foe.flags=FL_MONSTER;foe.classtype=CT_MONSKULLW;
     ADVR_ManaReward(foe,self);ADVR_Assert(self.mana==50,"magical kill reward clamps at mana capacity");remove(foe);
     power=spawn();self=power;other=player;ADVR_PowerPickup();ADVR_PowerPickup();self=player;
@@ -224,7 +245,7 @@ void() ADVR_TestProgression = {
     for(i=0;i<41;i=i+1)ADVR_MagicSelect();self.advr_magic_buttons=0;ADVR_MagicSelect();
     ADVR_Assert(self.advr_favorites[4]==1,"long D-pad hold rebinds instead of recalling old favorite");
     self.advr_main=debug;ADVR_SaveParms();ADVR_Reset();ADVR_LoadParms();book=self.advr_off;
-    ADVR_Assert(self.advr_known==1791 && self.advr_mana_max==60 && self.advr_favorites[4]==1 && self.advr_favorites[7]==2,"knowledge capacity and favorites survive map parms");
+    ADVR_Assert(self.advr_known==18175 && self.advr_mana_max==60 && self.advr_favorites[4]==1 && self.advr_favorites[7]==2,"knowledge capacity and favorites survive map parms");
     ADVR_Assert(book.advr_tome_read && self.advr_main.advr_kind==ADVR_DEBUGTOME,"read state and debug identity survive map parms");
     self.advr_known=1;self.advr_main=world;self.advr_spell=0;self.advr_magic_buttons=4;ADVR_MagicSelect();
     self.advr_magic_buttons=0;ADVR_MagicSelect();ADVR_Assert(self.advr_spell==0,"debug-only favorite cannot unlock an unknown spell in a standard tome");
@@ -238,7 +259,7 @@ void() ADVR_TestEnchant = {
     local entity book,r,shot,v,player,p;
     local float i,h,oldframe,before;
     player=self;oldframe=frametime;frametime=0.05;
-    ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=1791;book=self.advr_off;self.vrbits0=16384;
+    ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=18175;book=self.advr_off;self.vrbits0=16384;
     self.handpos=ADVR_Head(self)+'24 0 -8';self.offhandpos=ADVR_Head(self)+'24 16 -8';
     self.handrot=self.offhandrot='0 0 0';self.handvel=self.offhandvel='0 0 0';
     self.mainhand_hotspot=self.offhand_hotspot=0;
@@ -345,9 +366,9 @@ void() ADVR_TestFrost = {
     local entity player,book,v,shot,r,timer;
     local float i,oldframe,before;
     player=self;oldframe=frametime;frametime=0.05;
-    ADVR_TestFrostView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=1791;book=self.advr_off;
-    self.advr_known=1787;r=ADVR_Record(IT_AXE);r.advr_kind=ADVR_TOME;ADVR_TomePickup(self,r);
-    ADVR_Assert(self.advr_known==1791 && self.advr_spell==2,"new standard tome teaches missing frost");remove(r);
+    ADVR_TestFrostView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=18175;book=self.advr_off;
+    self.advr_known=18171;r=ADVR_Record(IT_AXE);r.advr_kind=ADVR_TOME;ADVR_TomePickup(self,r);
+    ADVR_Assert(self.advr_known==18175 && self.advr_spell==2,"new standard tome teaches missing frost");remove(r);
     self.advr_favorites[4]=3;ADVR_SaveParms();ADVR_Reset();ADVR_LoadParms();book=self.advr_off;
     ADVR_Assert(self.advr_spell==2 && self.weaponframe2==2 && self.advr_favorites[4]==3,"frost selection and favorite survive map parms");
     self.vrbits0=16384;self.handpos=ADVR_Head(self)+'24 0 -8';self.offhandpos=ADVR_Head(self)+'24 16 -8';
@@ -384,8 +405,8 @@ void() ADVR_TestFrost = {
 void() ADVR_TestAcid = {
     local entity player,v,shot,e,r,splash;local float oldframe,start,i,hp,packed;
     player=self;oldframe=frametime;frametime=0.05;
-    ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=1791;self.advr_known=1783;r=ADVR_Record(IT_AXE);r.advr_kind=ADVR_TOME;ADVR_TomePickup(self,r);
-    ADVR_Assert(self.advr_known==1791 && self.advr_spell==3,"standard tome teaches acid");remove(r);
+    ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=18175;self.advr_known=18167;r=ADVR_Record(IT_AXE);r.advr_kind=ADVR_TOME;ADVR_TomePickup(self,r);
+    ADVR_Assert(self.advr_known==18175 && self.advr_spell==3,"standard tome teaches acid");remove(r);
     self.advr_favorites[4]=4;ADVR_SaveParms();ADVR_Reset();ADVR_LoadParms();
     ADVR_Assert(self.advr_spell==3 && self.weaponframe2==3 && self.advr_favorites[4]==4,"acid selection and favorite persist");
     self.vrbits0=16384;self.handpos=ADVR_Head(self)+'24 0 -8';self.handvel=self.offhandvel='0 0 0';
@@ -435,9 +456,9 @@ void() ADVR_TestAcid = {
 
 void() ADVR_TestHaste = {
     local entity r,v;local float i,oldframe,before;
-    oldframe=frametime;frametime=0.05;ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=1791;
-    self.advr_known=1759;r=ADVR_Record(IT_AXE);r.advr_kind=ADVR_TOME;ADVR_TomePickup(self,r);
-    ADVR_Assert(self.advr_known==1791 && self.advr_spell==5,"tome teaches haste");remove(r);
+    oldframe=frametime;frametime=0.05;ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=18175;
+    self.advr_known=18143;r=ADVR_Record(IT_AXE);r.advr_kind=ADVR_TOME;ADVR_TomePickup(self,r);
+    ADVR_Assert(self.advr_known==18175 && self.advr_spell==5,"tome teaches haste");remove(r);
     self.advr_favorites[4]=6;ADVR_SaveParms();ADVR_Reset();ADVR_LoadParms();
     ADVR_Assert(self.advr_spell==5 && self.advr_favorites[4]==6,"haste favorite and selection persist");
     self.vrbits0=16384;self.handpos=ADVR_Head(self)+'24 0 -8';self.handrot=self.offhandrot='0 0 0';
@@ -474,9 +495,9 @@ void() ADVR_TestHaste = {
 
 void() ADVR_TestProtection = {
     local entity r,v,q,shot;local float i,oldframe,hp,stamina,packed;local vector hand;
-    oldframe=frametime;frametime=0.05;ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=1791;
-    self.advr_known=1727;r=ADVR_Record(IT_AXE);r.advr_kind=ADVR_TOME;ADVR_TomePickup(self,r);
-    ADVR_Assert(self.advr_known==1791 && self.advr_spell==6,"tome teaches protection");remove(r);
+    oldframe=frametime;frametime=0.05;ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=18175;
+    self.advr_known=18111;r=ADVR_Record(IT_AXE);r.advr_kind=ADVR_TOME;ADVR_TomePickup(self,r);
+    ADVR_Assert(self.advr_known==18175 && self.advr_spell==6,"tome teaches protection");remove(r);
     self.advr_favorites[4]=7;ADVR_SaveParms();ADVR_Reset();ADVR_LoadParms();
     ADVR_Assert(self.advr_spell==6 && self.advr_favorites[4]==7,"protection selection and favorite persist");
     self.vrbits0=16384;self.handpos=ADVR_Head(self)+'24 0 -8';self.handrot=self.offhandrot='0 0 0';
@@ -574,13 +595,13 @@ void() ADVR_TestEarth = {
 
 void() ADVR_TestSightMagic = {
     local float i,j,before,oldframe,packed;local entity r,v;local vector at;
-    oldframe=frametime;frametime=0.05;ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=1791;
+    oldframe=frametime;frametime=0.05;ADVR_TestMagicView();self.advr_off.advr_kind=ADVR_TOME;self.advr_known=18175;
     self.vrbits0=16384;self.handpos=ADVR_Head(self)+'24 0 -8';self.handrot=self.offhandrot='0 0 0';
     self.handvel=self.offhandvel=self.handavel=self.offhandavel='0 0 0';
     self.mainhand_hotspot=self.offhand_hotspot=0;
     for(j=9;j<=10;j=j+1){
-        self.advr_known=1791-pow(2,j);r=ADVR_Record(IT_AXE);r.advr_kind=ADVR_TOME;ADVR_TomePickup(self,r);
-        ADVR_Assert(self.advr_known==1791 && self.advr_spell==j,"new spell is learnable");remove(r);
+        self.advr_known=18175-pow(2,j);r=ADVR_Record(IT_AXE);r.advr_kind=ADVR_TOME;ADVR_TomePickup(self,r);
+        ADVR_Assert(self.advr_known==18175 && self.advr_spell==j,"new spell is learnable");remove(r);
         self.advr_magic_sticks=0;ADVR_MagicFrame();self.advr_magic_sticks=2;
         for(i=0;i<15;i=i+1)ADVR_MagicFrame();
         before=self.mana;self.advr_magic_sticks=0;ADVR_MagicFrame();
@@ -645,4 +666,70 @@ void() ADVR_TestFrostVolumeView = {
     ADVR_FrostCone(self.origin,v_forward);
     e=find(world,classname,"advr_frost_cone_light");e.advr_enchant_until=time+15;
     bprint("ADVR FROST VOLUME VIEW\n");
+};
+
+void() ADVR_TestTomePages = {
+    local float h,debug;local entity book;
+    for(h=0;h<2;h=h+1)for(debug=0;debug<2;debug=debug+1){
+        ADVR_Reset();self.advr_initialized=1;self.health=100;self.advr_known=7;
+        book=spawn();book.advr_kind=ADVR_TOME;if(debug)book.advr_kind=ADVR_DEBUGTOME;
+        ADVR_SetHand(1-h,book);self.advr_magic_book=world;self.advr_enchant_record=world;
+        self.advr_magic_buttons=0;self.advr_magic_trigger=0;self.advr_spell=0;self.vrbits0=16384;
+        self.button0=h;self.button3=1-h;self.advr_tome_pick=3;ADVR_MagicSelect();
+        ADVR_Assert(self.advr_spell==2,"point trigger selects exact spell in either tome/hand");
+        self.advr_tome_pick=2;ADVR_MagicSelect();
+        ADVR_Assert(self.advr_spell==2,"held trigger does not drag-select spells");
+        self.button0=0;self.button3=0;ADVR_MagicSelect();
+        self.button0=h;self.button3=1-h;self.advr_tome_pick=14;ADVR_MagicSelect();
+        ADVR_Assert(self.advr_spell==(2+11*debug),"normal tome rejects unknown spells; debug allows them");
+        self.button0=0;self.button3=0;ADVR_MagicSelect();
+        self.advr_magic_book=book;self.button0=h;self.button3=1-h;self.advr_tome_pick=1;ADVR_MagicSelect();
+        ADVR_Assert(self.advr_spell==(2+11*debug),"charging locks pointing selection");
+        self.advr_magic_book=world;self.button0=0;self.button3=0;ADVR_MagicSelect();
+        self.advr_round[h]=spawn();self.button0=h;self.button3=1-h;ADVR_MagicSelect();
+        ADVR_Assert(self.advr_spell==(2+11*debug),"held ammo cannot point-select");
+        remove(self.advr_round[h]);self.advr_round[h]=world;
+        self.button0=0;self.button3=0;self.advr_tome_pick=0;ADVR_MagicSelect();
+        self.button0=1-h;self.button3=h;ADVR_MagicSelect();
+        ADVR_Assert(self.advr_spell!=(2+11*debug),"book trigger still cycles spells");
+    }
+    self.button0=0;self.button3=0;self.advr_tome_pick=0;ADVR_Reset();ADVR_Sync();
+    bprint("ADVR TOME PAGES PASS\n");
+};
+
+void() ADVR_TestMaceView = {
+    ADVR_TestHammerView();self.advr_main.advr_kind=ADVR_MACE;ADVR_Sync();
+};
+void() ADVR_TestMace = {
+    local entity r,e,p,actor;local float i,hp,n;
+    ADVR_RangeSetup();n=ADVR_TestDropCount();ADVR_RangeSetup();
+    ADVR_Assert(n==ADVR_TestDropCount(),"range stock is not duplicated");
+    p=find(world,classname,"advr_range_stock");i=0;
+    while(p){if(p.advr_kind==ADVR_MACE)i=i+1;p=find(p,classname,"advr_range_stock");}
+    ADVR_Assert(i==1,"exactly one mace in test11 stock");
+    ADVR_TestMaceView();r=self.advr_main;actor=self;
+    ADVR_Assert(ADVR_RecordModel(r)=="progs/advr_mace.mdl" && ADVR_CanParry(r),"mace identity and parry");
+    ADVR_Assert(weaponvalue(ADVR_RecordModel(r),"w_mass")==3.5,"mace calibration installed");
+    for(i=0;i<=16;i=i+1){
+        r.advr_kind=i;r.advr_tome_read=0;p=ADVR_Restore(ADVR_PackRecord(r));
+        ADVR_Assert(p.advr_kind==i && !p.advr_tome_read,"new encoding preserves every old kind and mace");remove(p);
+    }
+    r.advr_kind=ADVR_TOME;r.advr_tome_read=1;p=ADVR_Restore(ADVR_PackRecord(r));
+    ADVR_Assert(p.advr_kind==ADVR_TOME && p.advr_tome_read==1,"read tome bit survives new kind bit");remove(p);
+    r.advr_kind=ADVR_MACE;r.advr_tome_read=0;ADVR_SaveParms();ADVR_Reset();ADVR_LoadParms();r=self.advr_main;
+    ADVR_Assert(r.advr_kind==ADVR_MACE,"mace persists through level inventory transfer");
+    e=spawn();e.classtype=CT_MONHOGREMAC;e.gib1mdl="progs/w_ogremac.mdl";
+    cvar_set("vr_enemy_drops_chance_mult","1");n=ADVR_TestDropCount();self=e;ADVR_EnemyDrop();ADVR_EnemyDrop();self=actor;
+    ADVR_Assert(ADVR_TestDropCount()==n+1 && ADVR_SkipWeaponGib(e,11),"one usable mace replaces decorative death debris");remove(e);
+    e=ADVR_HammerTestFoe();advr_attack_actor=self;advr_attack_record=r;
+    cvar_set("vr_push","1");cvar_set("vr_hit_push","1");
+    hp=e.health;T_Damage(e,self,self,11.25,DAMARMOR);
+    ADVR_Assert(e.health<hp && e.velocity_y>0 && e.velocity_z>0 && vlen(e.velocity)<150,"sword-sized hit deals damage and a modest shove");
+    e.advr_stagger_next=0;ADVR_Assert(ADVR_MaceStagger(e,.34),"35 percent bonus stagger threshold");
+    ADVR_Assert(!ADVR_MaceStagger(e,0),"stagger cooldown prevents stun lock");
+    e.advr_stagger_next=0;ADVR_Assert(!ADVR_MaceStagger(e,.36),"roll above threshold does not force pain");
+    e.advr_stagger_next=0;e.bossflag=1;ADVR_Assert(!ADVR_MaceStagger(e,0),"boss immunity");e.bossflag=0;
+    e.classgroup=CG_STONE;ADVR_Assert(!ADVR_MaceStagger(e,0),"stone immunity");
+    remove(e);advr_attack_actor=world;advr_attack_record=world;
+    ADVR_Reset();ADVR_Sync();bprint("ADVR MACE PASS\n");
 };

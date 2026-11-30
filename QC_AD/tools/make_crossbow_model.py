@@ -78,7 +78,7 @@ out.with_name(out.name+'_0_norm.png').unlink(missing_ok=True) # old fallback UVs
 check=mdl.Model(out.read_bytes());assert check.tris[:len(original_tris)]==original_tris
 assert check.skins[0][2][0][:sw*sh]==original_skins[0][2][0]
 order=mdl.strip_order(m.tris);actual=[m.place(v) for v in m.pose_bytes()[0]]
-settings=dict(Scale=1,OffsetX=0,OffsetY=0,OffsetZ=-2.5,Pitch=0,Yaw=0,Roll=0,ZeroBlend=0,TwoHZeroBlend=0)
+settings=dict(Scale=1,OffsetX=-1.5,OffsetY=0,OffsetZ=-2.5,Pitch=0,Yaw=0,Roll=0,ZeroBlend=0,TwoHZeroBlend=0)
 # Anchor indices are strip-order indices, NOT the source vertex indices.
 # Anchor extra offsets use default world units (modelScale / offsetScale = 7/6).
 def anchor(key,offsetkeys,point):

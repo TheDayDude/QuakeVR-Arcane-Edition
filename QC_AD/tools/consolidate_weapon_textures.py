@@ -53,7 +53,7 @@ def main():
     names=set(re.findall(r'QVR_WEAPON_DEFAULT\(\d+, ID, "progs/([^"/]+\.mdl)"', (ROOT/'Quake/vr/vr_weapons.inc').read_text()))
     names.update(p.name for p in dest.glob('v_*.mdl'))
     names.update(p.name for p in (game/'quakevr/progs').glob('g_*.mdl'))
-    names.update(n+'.mdl' for n in ['advr_crossbow','advr_plasma','advr_widowmaker','advr_shadowaxe','advr_hammer','advr_fury1','advr_fury2','advr_tome','advr_handgrenade'])
+    names.update(n+'.mdl' for n in ['advr_crossbow','advr_plasma','advr_widowmaker','advr_shadowaxe','advr_hammer','advr_fury1','advr_fury2','advr_tome','advr_handgrenade','advr_flail','advr_flail_head','advr_flail_world','advr_mace','advr_judicator','advr_flamethrower'])
     names.update(p.name for p in dest.glob('advr_base_*.mdl'))
     names.update(p.name for p in dest.glob('vr_ssg_*.mdl'))
     names.update(p.name for p in dest.glob('vr_mag_*.mdl'))

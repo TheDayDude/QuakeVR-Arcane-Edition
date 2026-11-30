@@ -7,7 +7,7 @@ void(float amount) ADVR_SpendMana = {
     if(self.advr_main.advr_kind!=ADVR_DEBUGTOME && self.advr_off.advr_kind!=ADVR_DEBUGTOME)self.mana=max(0,self.mana-amount);
 };
 float(float spell) ADVR_NextSpell = {
-    if(spell==7)return 9;if(spell==10)return 8;if(spell==8)return 11;
+    if(spell==7)return 9;if(spell==10)return 14;if(spell==14)return 8;if(spell==13)return 0;if(spell==8)return 11;
     return mod(spell+1,ADVR_SPELL_COUNT);
 };
 float(entity r) ADVR_HasteRate = {
@@ -22,7 +22,7 @@ void(entity player) ADVR_MagicInit = {
         if(player.advr_mana_seen)player.advr_known=3;
         player.advr_magic_version=1;
     }
-    player.advr_available=(player.advr_known & 1791);
+    player.advr_available=(player.advr_known & 18175);
     if(query_configflag(SVR_RUNE_KEY1))player.advr_available=player.advr_available | 256;
     if(query_configflag(SVR_RUNE_KEY2))player.advr_available=player.advr_available | 2048;
     if(query_configflag(SVR_RUNE_KEY3))player.advr_available=player.advr_available | 4096;
@@ -33,7 +33,7 @@ void(entity player) ADVR_MagicInit = {
 float(entity player,entity book) ADVR_SpellMask = {
     if(!ADVR_IsTome(book))return 0;
     if(book.advr_kind==ADVR_DEBUGTOME)return pow(2,ADVR_SPELL_COUNT)-1;
-    return (player.advr_known & 1791) + 256*query_configflag(SVR_RUNE_KEY1)+2048*(query_configflag(SVR_RUNE_KEY2)!=0)+4096*(query_configflag(SVR_RUNE_KEY3)!=0)+8192*(query_configflag(SVR_RUNE_KEY4)!=0);
+    return (player.advr_known & 18175) + 256*query_configflag(SVR_RUNE_KEY1)+2048*(query_configflag(SVR_RUNE_KEY2)!=0)+4096*(query_configflag(SVR_RUNE_KEY3)!=0)+8192*(query_configflag(SVR_RUNE_KEY4)!=0);
 };
 void(entity player,entity book) ADVR_TomePickup = {
     local float spell,i;
@@ -41,21 +41,21 @@ void(entity player,entity book) ADVR_TomePickup = {
     if(!player.advr_mana_seen){player.advr_mana_seen=1;player.mana=min(player.advr_mana_max,player.mana+30);}
     if(book.advr_kind==ADVR_DEBUGTOME || book.advr_tome_read)return;
     book.advr_tome_read=1;
-    spell=floor(random()*10);if(spell>=8)spell=spell+1;
-    for(i=0;i<10;i=i+1) {
+    spell=floor(random()*11);if(spell>=8)spell=spell+1;if(spell==11)spell=14;
+    for(i=0;i<11;i=i+1) {
         if(!(player.advr_known & pow(2,spell))) {
             player.advr_known=player.advr_known | pow(2,spell);player.advr_spell=spell;
-            if(spell==0)sprint(player,"Learned Fire!\n");else if(spell==1)sprint(player,"Learned Lightning!\n");else if(spell==2)sprint(player,"Learned Frost!\n");else if(spell==3)sprint(player,"Learned Acid!\n");else if(spell==4)sprint(player,"Learned Void!\n");else if(spell==5)sprint(player,"Learned Haste!\n");else if(spell==6)sprint(player,"Learned Protection!\n");else if(spell==7)sprint(player,"Learned Slipstep!\n");else if(spell==9)sprint(player,"Learned Invisibility!\n");else sprint(player,"Learned Darksight!\n");
+            if(spell==0)sprint(player,"Learned Fire!\n");else if(spell==1)sprint(player,"Learned Lightning!\n");else if(spell==2)sprint(player,"Learned Frost!\n");else if(spell==3)sprint(player,"Learned Acid!\n");else if(spell==4)sprint(player,"Learned Void!\n");else if(spell==5)sprint(player,"Learned Haste!\n");else if(spell==6)sprint(player,"Learned Protection!\n");else if(spell==7)sprint(player,"Learned Slipstep!\n");else if(spell==9)sprint(player,"Learned Invisibility!\n");else if(spell==14)sprint(player,"Learned Reload!\n");else sprint(player,"Learned Darksight!\n");
             return;
         }
-        spell=mod(spell+1,11);if(spell==8)spell=9;
+        if(spell==14)spell=0;else if(spell==10)spell=14;else {spell=spell+1;if(spell==8)spell=9;}
     }
 };
 void() ADVR_PowerPickup = {
     if(QVR_AD_API!=1 || self.advr_mana_paid)return;
     self.advr_mana_paid=1;ADVR_MagicInit(other);
     other.advr_mana_max=other.advr_mana_max+10;
-    sprint(other,"Arcane Essence capacity increased to ");sprint(other,ftos(other.advr_mana_max));sprint(other,".\n");
+    sprint(other,"Mana capacity increased to ");sprint(other,ftos(other.advr_mana_max));sprint(other,".\n");
 };
 float() ADVR_MagicMultiplier = {
     local float bit,n;
@@ -101,6 +101,17 @@ void() ADVR_MagicSelect = {
             haptic(h,0,0.05,110,0.35);
         }
     }
+    // A page hit is a request, validated against this player's book and free hand.
+    book=self.advr_off;h=1;
+    if(!ADVR_IsTome(book)){book=self.advr_main;h=0;}
+    i=self.advr_tome_pick-1;
+    if(ADVR_IsTome(book) && !ADVR_Hand(h) && !ADVR_HandBusy(h) && !self.advr_round[h]
+        && !self.advr_magic_book && !self.advr_enchant_record && i>=0 && i<ADVR_SPELL_COUNT) {
+        code=2;if(h)code=1;
+        if((buttons & code) && !(self.advr_magic_trigger & code) && (ADVR_SpellMask(self,book) & pow(2,i))) {
+            self.advr_spell=i;haptic(h,0,0.05,110,0.35);
+        }
+    }
     self.advr_magic_trigger=buttons;
     code=self.advr_magic_buttons;h=floor(code/8);key=mod(code,8)-1;
     book=self.advr_off;if(!ADVR_IsTome(book))book=self.advr_main;
@@ -130,18 +141,23 @@ void() ADVR_MagicSelect = {
 };
 // A short Thunderbolt burst along the current hand aim, originating at the moving
 // casting hand. Reuse AD lightning damage for resistance, reflection and kill credit.
+vector(entity emitter,vector at,vector direction,float h) ADVR_BeamLine = {
+    local vector end;
+    traceline(at,at+direction*600,TRUE,self);end=trace_endpos;
+    WriteByte(MSG_BROADCAST,SVC_TEMPENTITY);WriteByte(MSG_BROADCAST,TE_LIGHTNING2);
+    // A dedicated emitter preserves the server's hand direction. Player-owned
+    // gun beams are otherwise redirected to a muzzle and culled for empty hands.
+    WriteEntity(MSG_BROADCAST,emitter);WriteByte(MSG_BROADCAST,h);
+    WriteCoord(MSG_BROADCAST,at_x);WriteCoord(MSG_BROADCAST,at_y);WriteCoord(MSG_BROADCAST,at_z);
+    WriteCoord(MSG_BROADCAST,end_x);WriteCoord(MSG_BROADCAST,end_y);WriteCoord(MSG_BROADCAST,end_z);
+    return end;
+};
 void(vector at,float h) ADVR_MagicBeam = {
     local vector end;local float dt;
     dt=bound(0,frametime,0.05);
     makevectors(ADVR_Angles(h));self.advr_magic_direction=v_forward;
     setorigin(self.advr_magic_fx,at);
-    traceline(at,at+self.advr_magic_direction*600,TRUE,self);end=trace_endpos;
-    WriteByte(MSG_BROADCAST,SVC_TEMPENTITY);WriteByte(MSG_BROADCAST,TE_LIGHTNING2);
-    // A dedicated emitter preserves the server's hand direction. Player-owned
-    // gun beams are otherwise redirected to a muzzle and culled for empty hands.
-    WriteEntity(MSG_BROADCAST,self.advr_magic_fx);WriteByte(MSG_BROADCAST,h);
-    WriteCoord(MSG_BROADCAST,at_x);WriteCoord(MSG_BROADCAST,at_y);WriteCoord(MSG_BROADCAST,at_z);
-    WriteCoord(MSG_BROADCAST,end_x);WriteCoord(MSG_BROADCAST,end_y);WriteCoord(MSG_BROADCAST,end_z);
+    end=ADVR_BeamLine(self.advr_magic_fx,at,self.advr_magic_direction,h);
     if(self.advr_magic_tick<=0) {
         self.advr_lightning_cast=1;PlayerLightningDamage(at,end+self.advr_magic_direction*4,self,20*ADVR_MagicMultiplier());self.advr_lightning_cast=0;
         self.advr_magic_tick=0.2;
@@ -320,8 +336,19 @@ void() ADVR_EnchantClear = {
     if(self.advr_enchant_fx){remove(self.advr_enchant_fx);self.advr_enchant_fx=world;}
 };
 void(entity book,float h,float down,float old) ADVR_EnchantFrame = {
-    local entity r;local float ammo,cost;
+    local entity r,launcher;local float ammo,cost,count;
     r=ADVR_Hand(h);if(!r)r=self.advr_round[h];ammo=(r.classname=="advr_reload_round");cost=5;
+    launcher=self.advr_sight_hand[h];
+    if(launcher && launcher.advr_kind==5){
+        r=launcher;cost=1;count=ADVR_LauncherCount(r);
+        if(self.advr_spell>4 || count>=5){
+            if(down && !old){
+                if(count>=5)sprint(self,"Spell Launcher full (5/5).\n");
+                else sprint(self,"Select Fire, Lightning, Frost, Acid or Void.\n");
+            }
+            ADVR_EnchantClear();return;
+        }
+    }else launcher=world;
     if(ammo){
         if(r.advr_round_type==2 || r.advr_round_type==4 || r.advr_round_kind==ADVR_WIDOWMAKER)cost=max(0,cvar("vr_ad_ammo_enchant_mag_cost"));
         else cost=max(0,cvar("vr_ad_ammo_enchant_round_cost"))*r.advr_round_count;
@@ -331,8 +358,9 @@ void(entity book,float h,float down,float old) ADVR_EnchantFrame = {
         }
         if(r.advr_round_count<=0 || r.advr_grenade_fuse){ADVR_EnchantClear();return;}
     }
-    if(!down || !r || ADVR_IsTome(r) || (!ammo && ADVR_HandBusy(h)) || ADVR_Mana()<cost) {ADVR_EnchantClear();return;}
-    if(self.advr_enchant_record && (self.advr_enchant_record!=r || self.advr_enchant_book!=book || self.advr_enchant_hand!=h)) {
+    if(self.advr_spell==14 && r && (!ADVR_ManualType(r) || ammo)){ADVR_EnchantClear();return;}
+    if(!down || !r || ADVR_IsTome(r) || (!ammo && !launcher && ADVR_HandBusy(h)) || ADVR_Mana()<cost) {ADVR_EnchantClear();return;}
+    if(self.advr_enchant_record && (self.advr_enchant_record!=r || self.advr_enchant_book!=book || self.advr_enchant_hand!=h || self.advr_enchant_spell!=self.advr_spell)) {
         ADVR_EnchantClear();return;
     }
     if(!self.advr_enchant_record) {
@@ -343,6 +371,13 @@ void(entity book,float h,float down,float old) ADVR_EnchantFrame = {
     self.advr_enchant_charge=self.advr_enchant_charge+bound(0,frametime,0.05);
     if(time>=self.advr_magic_haptic){haptic(h,0,0.05,90,0.15+0.25*self.advr_enchant_charge/3);self.advr_magic_haptic=time+0.25;}
     if(self.advr_enchant_charge<3)return;
+    if(launcher){
+        r.advr_spell_queue=r.advr_spell_queue+(self.advr_enchant_spell+1)*pow(6,count);
+        ADVR_SpendMana(cost);self.advr_enchant_latched=1;
+        haptic(h,0,.12,150,.7);sound(self,CHAN_AUTO,"skullwiz/attack.wav",.45,ATTN_NORM);
+        sprint(self,sprintf("Spell Launcher charged (%g/5).\n",count+1));
+        ADVR_EnchantClear();return;
+    }
     if(ammo){
         r.advr_enchant_type=self.advr_enchant_spell+1;r.advr_enchant_until=0;r.advr_enchant_scale=ADVR_MagicMultiplier();
         ADVR_SpendMana(cost);self.advr_enchant_latched=1;
@@ -351,13 +386,15 @@ void(entity book,float h,float down,float old) ADVR_EnchantFrame = {
     }
     ADVR_VoidRestore(r);
     r.advr_enchant_type=self.advr_enchant_spell+1;r.advr_enchant_until=time+30;
+    if(r.advr_enchant_type==15)r.advr_enchant_until=time+90;
     if(r.advr_enchant_type==5)ADVR_VoidWeapon(r);
     if(r.advr_enchant_type==7){r.advr_enchant_until=time+60;r.advr_shield_hp=300;}
     r.advr_enchant_scale=ADVR_MagicMultiplier();ADVR_SpendMana(5);
     self.advr_enchant_latched=1;
     haptic(h,0,0.12,150,0.7);haptic(h,0.2,0.12,150,0.7);
     sound(self,CHAN_AUTO,"skullwiz/attack.wav",0.45,ATTN_NORM);
-    if(r.advr_enchant_type==1)sprint(self,"Fire enchantment: 30 seconds.\n");
+    if(r.advr_enchant_type==15)sprint(self,"Reload enchantment: 90 seconds.\n");
+    else if(r.advr_enchant_type==1)sprint(self,"Fire enchantment: 30 seconds.\n");
     else if(r.advr_enchant_type==2)sprint(self,"Lightning enchantment: 30 seconds.\n");else if(r.advr_enchant_type==3)sprint(self,"Frost enchantment: 30 seconds.\n");else if(r.advr_enchant_type==4)sprint(self,"Acid enchantment: 30 seconds.\n");else if(r.advr_enchant_type==5)sprint(self,"Void enchantment: 30 seconds.\n");else if(r.advr_enchant_type==6)sprint(self,"Haste enchantment: 30 seconds.\n");else if(r.advr_enchant_type==7)sprint(self,"Protection shield: 300 damage, 60 seconds.\n");else if(r.advr_enchant_type==10)sprint(self,"Invisible weapon: 30 seconds.\n");else if(r.advr_enchant_type==11)sprint(self,"Darksight lantern: 30 seconds.\n");else sprint(self,"Slipstep enchantment: 30 seconds.\n");
     ADVR_EnchantClear();
 };
@@ -381,6 +418,10 @@ float(entity target,float roll) ADVR_EnchantStagger = {
     target.advr_stagger_next=time+2;
     return 1;
 };
+float(entity target,float roll) ADVR_MaceStagger = {
+    if(target.classgroup==CG_STONE || target.spawnstatue || target.movespeed<0)return 0;
+    return ADVR_EnchantStagger(target,roll*(0.1/0.35));
+};
 float(entity target,entity inflictor,entity attacker,float damage) ADVR_EnchantDamage = {
     local entity r;local float bonus;
     advr_enchant_stagger=0;
@@ -388,6 +429,8 @@ float(entity target,entity inflictor,entity attacker,float damage) ADVR_EnchantD
     if(inflictor==attacker && attacker==advr_attack_actor)r=ADVR_AmmoPayload(advr_attack_record);
     else if(inflictor.classname=="advr_dropped_weapon")r=inflictor.weaponinst;
     else if(inflictor!=attacker)r=inflictor;
+    if(r.advr_kind==ADVR_MACE && target.classgroup!=CG_STONE && !target.spawnstatue)
+        advr_enchant_stagger=ADVR_MaceStagger(target,random());
     if(!r || !r.advr_enchant_type || (r.classname!="advr_reload_round" && time>=r.advr_enchant_until))return damage;
     if(r.advr_enchant_type==8)ADVR_SlipHit(target,attacker);
     if(r.advr_enchant_type>=6)return damage; // Haste changes cadence, never elemental damage.
@@ -407,7 +450,7 @@ float(entity target,entity inflictor,entity attacker,float damage) ADVR_EnchantD
         ADVR_FrostHit(target);
     } else {
         bonus=Resist_Damage(target,IT_CELLS,bonus)*ADVR_LightningResistance(target);
-        if(bonus>0)advr_enchant_stagger=ADVR_EnchantStagger(target,random());
+        if(bonus>0 && !advr_enchant_stagger)advr_enchant_stagger=ADVR_EnchantStagger(target,random());
         if(bonus>0 && time>=target.advr_enchant_spark) {
             target.advr_enchant_spark=time+0.15;
             particle2(modelcentre(target),'0 0 30',3,8);
@@ -419,6 +462,7 @@ float(entity target,entity inflictor,entity attacker,float damage) ADVR_EnchantD
 float(entity r) ADVR_EnchantPack = {
     if(!r)return 0;
     if(time>=r.advr_enchant_until){ADVR_VoidRestore(r);return 0;}
+    if(r.advr_enchant_type==15)return 8388608+ceil(bound(0,r.advr_enchant_until-time,90));
     if(r.advr_enchant_type>=10)return 4194304+r.advr_enchant_type*64+ceil(bound(0,r.advr_enchant_until-time,30));
     if(r.advr_enchant_type==8)return 2097152+ceil(bound(0,r.advr_enchant_until-time,30));
     if(r.advr_enchant_type==7)return 1048576+floor(bound(0,r.advr_shield_hp,300))*512+ceil(bound(0,r.advr_enchant_until-time,60))*8+7;
@@ -426,6 +470,7 @@ float(entity r) ADVR_EnchantPack = {
 };
 void(entity r,float packed) ADVR_EnchantRestore = {
     if(!r || packed<=0)return;
+    if(packed>=8388608){r.advr_enchant_type=15;r.advr_enchant_until=time+bound(0,packed-8388608,90);return;}
     if(packed>=4194304){packed=packed-4194304;r.advr_enchant_type=floor(packed/64);r.advr_enchant_until=time+bound(0,mod(packed,64),30);return;}
     if(packed>=2097152){r.advr_enchant_type=8;r.advr_enchant_until=time+bound(0,packed-2097152,30);return;}
     if(packed>=1048576){
@@ -470,11 +515,12 @@ void() ADVR_MagicFrame = {
         else if(ADVR_SpellMask(self,book) & 2048)self.advr_spell=11;
         else if(ADVR_SpellMask(self,book) & 4096)self.advr_spell=12;
         else if(ADVR_SpellMask(self,book) & 8192)self.advr_spell=13;
+        else if(ADVR_SpellMask(self,book) & 16384)self.advr_spell=14;
         else return;
     }
-    if(ADVR_Hand(h) || self.advr_round[h]) {
+    if(ADVR_Hand(h) || self.advr_round[h] || self.advr_sight_hand[h].advr_kind==5) {
         if(self.advr_magic_book || self.advr_magic_fx)ADVR_MagicClear();
-        if(self.advr_spell==8 || self.advr_spell==11 || self.advr_spell==12 || self.advr_spell==13){ADVR_EnchantClear();return;}
+        if(self.advr_sight_hand[h].advr_kind!=5 && (self.advr_spell==8 || self.advr_spell==11 || self.advr_spell==12 || self.advr_spell==13)){ADVR_EnchantClear();return;}
         ADVR_EnchantFrame(book,h,stick,oldstick);return;
     }
     ADVR_EnchantClear();
@@ -534,12 +580,14 @@ void() ADVR_MagicFrame = {
     }
     if(!grip && old && self.advr_spell>=5 && self.advr_magic_charge>=0.65 && ADVR_Mana()>=1) {
         ADVR_SpendMana(1);
-        if(self.advr_spell==5)self.advr_haste_until=time+30;
+        if(self.advr_spell==14)self.advr_reload_spell_until=time+90;
+        else if(self.advr_spell==5)self.advr_haste_until=time+30;
         else if(self.advr_spell==9){self.items=self.items | IT_INVISIBILITY;self.invisible_time=1;self.invisible_finished=max(self.invisible_finished,time+30);self.invisible_sound=time+1;}
         else if(self.advr_spell==10)self.advr_darksight_until=time+30;
         else {self.advr_protection_until=time+60;self.advr_protection_armor=50;}
         sound(self,CHAN_AUTO,"misc/r_tele1.wav",0.6,ATTN_NORM);haptic(h,0,0.12,110,0.6);
-        if(self.advr_spell==5)sprint(self,"Haste: 25% faster movement for 30 seconds.\n");
+        if(self.advr_spell==14)sprint(self,"Reload: spectral assistance for 90 seconds.\n");
+        else if(self.advr_spell==5)sprint(self,"Haste: 25% faster movement for 30 seconds.\n");
         else if(self.advr_spell==9)sprint(self,"Invisibility: 30 seconds.\n");
         else if(self.advr_spell==10)sprint(self,"Darksight: 30 seconds.\n");
         else sprint(self,"Protection: 50 temporary red armor for 60 seconds.\n");

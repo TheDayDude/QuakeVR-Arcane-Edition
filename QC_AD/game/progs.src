@@ -170,7 +170,9 @@ mon_bossnour.qc
 advr_ammo.qc
 advr.qc
 advr_forcegrab.qc
+advr_sights.qc
 advr_reload.qc
+advr_reload_spell.qc
 advr_grenades.qc
 advr_drops.qc
 advr_impacts.qc
@@ -186,11 +188,13 @@ advr_ragdoll_models.qc
 advr_ragdoll_tests.qc
 
 advr_hammer.qc
+advr_flail.qc
 advr_hammer_tests.qc
 advr_range_tests.qc
 
 advr_protection.qc
 advr_magic.qc
+advr_launcher.qc
 advr_void.qc
 advr_slipstep.qc
 advr_magic_tests.qc
@@ -203,6 +207,7 @@ advr_fury_tests.qc
 advr_decap.qc
 advr_decap_tests.qc
 advr_burning.qc
+advr_flamethrower.qc
 
 advr_dark.qc
 
@@ -210,3 +215,5 @@ advr_nether.qc
 advr_elder.qc
 
 advr_runes.qc
+
+advr_judicator.qc

@@ -19,4 +19,8 @@ namespace qvr::haze
 // Sets vr_heat_haze for a graphics preset (0 off .. 4 ultra): off in Off (Quake) and Low.
 void applyPreset(int preset);
 
+// A resolved copy of a rectangle in the current eye, in bottom-left normalized
+// viewport coordinates. Consume immediately before another scene copy.
+unsigned copySceneRegion(float left, float bottom, float right, float top);
+
 } // namespace qvr::haze

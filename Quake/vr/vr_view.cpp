@@ -9,10 +9,12 @@
 #include "vr_color.hpp"
 #include "vr_anchor.hpp"
 #include "vr_chainsaw.hpp"
+#include "vr_flail.hpp"
 #include "vr_climb.hpp"
 #include "vr_avatar.hpp"
 #include "vr_gadget.hpp"
 #include "vr_flashlight.hpp"
+#include "vr_rail_optics.hpp"
 #include "vr_body.hpp"
 #include "vr_bodyblood.hpp"
 #include "vr_box3d.hpp"
@@ -276,6 +278,7 @@ struct Entities
     view::ViewEntity pauldronArm[2]; // and the lames round the upper arm
     view::ViewEntity gadget;
     view::ViewEntity gadgetStrap[2]; // round the forearm under its lugs (the elbow's side, the wrist's)
+    view::ViewEntity flashlightGhost;
     view::ViewEntity flashlight; // vr_flashlight.cpp
     view::ViewEntity ammoPouch;
     view::ViewEntity reloadMag[2];
@@ -330,6 +333,7 @@ void forEachEntity(F&& f)
     f(entities.gadget);
     f(entities.gadgetStrap[0]);
     f(entities.gadgetStrap[1]);
+    f(entities.flashlightGhost);
     f(entities.flashlight);
     f(entities.pouch);
     f(entities.ammoPouch);
@@ -521,7 +525,7 @@ void place(view::ViewEntity& ve, qmodel_t* model, const glm::vec3& origin, const
     ve.mirrored = mirrored;
     ve.scale = glm::vec3{1.f};
     ve.visible = model != nullptr;
-    ve.enchant=0;
+    ve.enchant=0;ve.ammoEnchant=0;
 }
 
 // ----------------------------------------------------------------------------
@@ -641,6 +645,8 @@ struct GrappleDebug
 };
 GrappleDebug grappleDebug;
 
+#include "vr_tome_pages.inc"
+
 void queueWeaponText(const glm::vec3& handRot, bool mirrored, int hand, const view::ViewEntity& ve, int slot)
 {
     if(vr_reload_mode.value == 3.f && ve.ent.model && strcmp(ve.ent.model->name,"progs/advr_tome.mdl"))return;
@@ -686,27 +692,9 @@ void queueWeaponText(const glm::vec3& handRot, bool mirrored, int hand, const vi
     char buf[512];
     if(ve.ent.model && !strcmp(ve.ent.model->name, "progs/advr_tome.mdl"))
     {
-        const bool debug=(cl.stats[STAT_QVR_MAGIC_TOMES] & (main ? 2 : 1))!=0;
-        const int known=debug ? 16383 : cl.stats[STAT_QVR_MAGIC_KNOWN];
-        const char* names[]={"Fire","Lightning","Frost","Acid","Void","Haste","Protection","Slipstep","Earth Rune (30)","Invisibility","Darksight","Dark Rune (30)","Nether Rune (30)","Elder Rune (30)"};
-        const char* keys[]={"X","Y","A","B","Up","Dn","Lt","Rt"};
-        q_snprintf(buf,sizeof(buf),"Arcane Essence\n%d/%d%s\n",ammo,cl.stats[STAT_QVR_MAGIC_MAX],debug ? " (Debug)" : "");
-        if(debug)q_snprintf(buf,sizeof(buf),"Arcane Essence\nUnlimited (Debug)\n");
-        const int spellOrder[]={0,1,2,3,4,5,6,7,9,10,8,11,12,13};
-        for(const int spell : spellOrder) {
-            if(!(known & (1<<spell)))continue;
-            char hotkeys[64]={};
-            for(int k=4;k<8;k++) {
-                const int packed=cl.stats[STAT_QVR_MAGIC_FAVORITES0+k/4];
-                if(((packed >> (4*(k%4))) & 15)==spell+1)
-                    q_snprintf(hotkeys+strlen(hotkeys),sizeof(hotkeys)-strlen(hotkeys),"%s%s",hotkeys[0] ? "," : "",keys[k]);
-            }
-            q_snprintf(buf+strlen(buf),sizeof(buf)-strlen(buf),"\n%s%s %s%s%s%s",ve.ent.frame==spell ? ">" : " ",
-                hotkeys[0] ? "*" : " ",names[spell],hotkeys[0] ? " [" : "",hotkeys,hotkeys[0] ? "]" : "");
-        }
-        q_snprintf(buf+strlen(buf),sizeof(buf)-strlen(buf),"\n\nTrigger: select\nD-pad 2s: favorite");
+        queueTomePages(ve,hand);return;
     }
-    else if(reloading && clipSize != 0)
+    if(reloading && clipSize != 0)
     {
         q_snprintf(buf, sizeof(buf), "%d/%d\n%d", clip, clipSize, ammo);
     }
@@ -946,6 +934,13 @@ glm::mat3 wholeTurn[2]{glm::mat3{1.f}, glm::mat3{1.f}};
 // hand drawn at a vertex of the weapon did before round 21. The identity where the model doesn't move.
 [[nodiscard]] glm::mat4 animationMotion(const view::ViewEntity& ve, const glm::vec3& at)
 {
+    // These nailguns have a fixed grip: their animated barrels, magazine and
+    // charging handle must not be fitted as a rigid motion of the hand/arm.
+    if(ve.ent.model && (!strcmp(ve.ent.model->name, "progs/advr_base_nail.mdl") ||
+        !strcmp(ve.ent.model->name, "progs/advr_base_nail2.mdl")))
+    {
+        return glm::mat4{1.f};
+    }
     za::Vector<glm::vec3>& rest = scratch.restVerts;
     za::Vector<glm::vec3>& now = scratch.nowVerts;
     if(!ve.ent.model || ve.ent.model->type != mod_alias || !anchor::posedVertices(ve.ent, ve.zeroBlend, rest, now))
@@ -1241,6 +1236,7 @@ void setupWeapon(hands::State& s, int hand, qmodel_t* model, int frame, bool flo
     place(ve, model, held.pos, {-wt.x, wt.y, wt.z}, frame, mirrored);
     if(!floating) {
         ve.enchant=cl.stats[hand==HAND_MAIN ? STAT_QVR_ENCHANT_MAIN : STAT_QVR_ENCHANT_OFF];
+        ve.ammoEnchant=cl.stats[hand==HAND_MAIN ? STAT_QVR_AMMO_ENCHANT_MAIN : STAT_QVR_AMMO_ENCHANT_OFF];
         emissive::enchantLight(hand,held.pos,ve.enchant);
     }
     // Fury charge frames select yellow fullbright blade skins, aligned with the held mesh.
@@ -1334,6 +1330,7 @@ void setupWeapon(hands::State& s, int hand, qmodel_t* model, int frame, bool flo
                 const auto up=view::modelPoint(ve,point+localUp)-at;
                 auto& mag=entities.reloadMag[hand];
                 place(mag,viewModel(magName),at-up*top,aliasAngles(glm::normalize(forward),glm::normalize(up)),0,mirrored);
+                mag.enchant=ve.ammoEnchant;
                 // Use the prop's own physical size, never multiply it by the gun's scale.
                 // Seat the top of the centered magazine exactly at the loading port.
                 const auto seat=view::modelPoint(mag,{0.f,0.f,3.f});
@@ -1863,6 +1860,8 @@ void printGrasp(int hand, const Grasp& g, float rigUnit)
     }
     s.overlap = za::fmax(held.overlap >= 0.f ? held.overlap : vr_hand_fit_overlap.value, 0.f) * toRig;
     s.thenar = !held.weapon;
+    s.widowWoodGrip = held.trigger && held.ent && held.ent->model &&
+                      !strcmp(held.ent->model->name, "progs/advr_widowmaker.mdl");
     s.thumbTop = held.thumbTop;
     s.thumbOutside = held.inPalm && vr_hand_fit_thumb_outside.value > 0.f;
     s.thumbSink = s.thumbOutside ? vr_hand_fit_thumb_outside.value * toRig : 0.f;
@@ -1949,6 +1948,7 @@ void updateGrasp(int hand, const Held& held, const glm::mat4& rigMatrix, float r
         const bool fitSame = rh.fitValid && rh.fitModel == held.ent->model && rh.fitInRig == held.fitInRig &&
                              rh.fitSettings.palmLimit == settings.palmLimit && rh.fitSettings.palmTurnLimit == settings.palmTurnLimit &&
                              rh.fitSettings.overlap == settings.overlap && rh.fitSettings.searchPlace == settings.searchPlace &&
+                             rh.fitSettings.widowWoodGrip == settings.widowWoodGrip &&
                              rh.fitSettings.thenar == settings.thenar && rh.fitSettings.thumbOutside == settings.thumbOutside &&
                              rh.fitSettings.thumbSink == settings.thumbSink && rh.fitSettings.thumbWide == settings.thumbWide;
         if(!fitSame)
@@ -1971,7 +1971,7 @@ void updateGrasp(int hand, const Held& held, const glm::mat4& rigMatrix, float r
                                  settings.overlap != g.settings.overlap || settings.thenar != g.settings.thenar ||
                                  settings.thumbTop != g.settings.thumbTop || settings.thumbOutside != g.settings.thumbOutside ||
                                  settings.thumbSink != g.settings.thumbSink || settings.thumbWide != g.settings.thumbWide ||
-                                 settings.searchPlace != g.settings.searchPlace ||
+                                 settings.searchPlace != g.settings.searchPlace || settings.widowWoodGrip != g.settings.widowWoodGrip ||
                                  settings.fixedPalm != g.settings.fixedPalm || settings.palmMove != g.settings.palmMove ||
                                  settings.palmTurnMove != g.settings.palmTurnMove;
     bool fresh = false;
@@ -2964,17 +2964,56 @@ void adBaseMainGrip(int hand, const entity_t& weapon, bool mirrored, glm::vec3& 
     if(!weapon.model) return;
     const auto* base = adBaseAttachment(weapon.model->name);
     const bool widow=!strcmp(weapon.model->name,"progs/advr_widowmaker.mdl");
-    if(!base && !widow) return;
+    const bool flail=!strcmp(weapon.model->name,"progs/advr_flail.mdl");
+    if(!base && !widow && !flail) return;
     glm::vec3 channel, direction;
     float radius;
     if(!grasp::gripChannel(rigHands[hand].pose, channel, direction, radius)) return;
     // Place the fingers around the forward face of the grip, with the index
     // beside the trigger, rather than embedding the knuckles in its centre.
     const auto frame=hotspotFrame(weapon, mirrored);
-    const glm::vec3 target{frame * glm::vec4{(widow ? glm::vec3{-1.5f,0.f,-3.45f} : base->grip + glm::vec3{.8f, 0.f, -.25f}), 1.f}};
-    if(widow)alignChannel(hand,mirrored,target,glm::mat3{frame}*glm::vec3{-.7f,0.f,-1.f},pos,handRot);
+    const float flailScale=flail ? weapons::value(weapons::slotForModel(weapon.model),Key::Scale) : 1.f;
+    glm::vec3 flailGrip{-.23f,1.54f,-.65f};
+    if(flail) {
+        const auto* hdr=static_cast<const aliashdr_t*>(Mod_Extradata(weapon.model));
+        const glm::vec3 origin{hdr->scale_origin[0],hdr->scale_origin[1],hdr->scale_origin[2]};
+        // Weapon scaling is applied to packed vertices, about the MDL header origin.
+        flailGrip=origin+(flailGrip-origin)*flailScale;
+    }
+    const glm::vec3 target{frame * glm::vec4{(flail ? flailGrip : widow ? glm::vec3{-2.f,-.02f,-4.6f} : base->grip + glm::vec3{!strcmp(weapon.model->name,"progs/advr_base_nail2.mdl") ? .1f : !strcmp(weapon.model->name,"progs/advr_base_nail.mdl") ? 1.3f : .8f, 0.f, -.25f}), 1.f}};
+    if(flail)alignChannel(hand,mirrored,target,glm::mat3{frame}*glm::vec3{.3545f,-.0162f,.9349f},pos,handRot);
+    // Reduce the Widowmaker wrist rake by about sixteen degrees; the index
+    // anchor below keeps trigger reach while the hand turns toward the muzzle.
+    if(widow)alignChannel(hand,mirrored,target,glm::mat3{frame}*glm::vec3{-.35f,0.f,-1.f},pos,handRot);
     const glm::vec3 current{rigPlacement(hand, pos, handRot, mirrored, nullptr) * glm::vec4{channel, 1.f}};
     pos += target - current;
+    if(widow)
+    {
+        // Index reach takes precedence over the generic grip-channel centre.
+        // Use a relaxed trigger hook, independent of the live controller curl,
+        // so squeezing the trigger cannot move the entire hand on the gun.
+        const auto& rig = handrig::rig();
+        const handrig::SegmentSphere* pad = nullptr;
+        float reach = -1.f;
+        for(const auto& sphere : rig.segmentSpheres)
+        {
+            if(sphere.finger != handrig::Index || sphere.bone != 3) continue;
+            const float distance = glm::length(sphere.c - rig.pivot[handrig::Index][2]);
+            if(distance > reach) { reach = distance; pad = &sphere; }
+        }
+        if(pad)
+        {
+            const float curl[handrig::jointsPerFinger]{.8f,.8f,.8f};
+            handrig::Rigid segments[handrig::jointsPerFinger + 1];
+            handrig::fingerSegments(rigHands[hand].pose, handrig::Index, curl, segments);
+            const glm::vec3 fingertip{rigPlacement(hand,pos,handRot,mirrored,nullptr) *
+                glm::vec4{segments[3](pad->c),1.f}};
+            const glm::vec3 trigger{frame * glm::vec4{.84f,-.02f,-3.55f,1.f}};
+            pos += trigger - fingertip;
+        }
+        // A small lateral move puts the thumb over the left edge of the grip.
+        pos += glm::mat3{frame} * glm::vec3{0.f,.25f,0.f};
+    }
 }
 
 glm::mat4 canonicalOwnGrip(int hand, int slot, qmodel_t* model, bool offset)
@@ -4722,6 +4761,7 @@ void setupHolsters(const hands::State& s, bool queueTexts)
         place(ve, model, pose.weaponPos, pose.weaponAngles, idleFrame, mirrored);
         if(!previewHere && !posedHere) {
             ve.enchant=cl.stats[STAT_QVR_ENCHANT_HOLSTER0+stat];
+            ve.ammoEnchant=cl.stats[STAT_QVR_AMMO_ENCHANT_HOLSTER0+stat];
             emissive::enchantLight(2+stat,pose.weaponPos,ve.enchant);
             if(ve.enchant==6 && model){
                 const int slot=weapons::slotForModel(model);
@@ -5564,6 +5604,24 @@ void setupFrontButton(int hand)
 
 namespace qvr::view
 {
+int tomePointedSpell() { return key_dest==key_game && host_framecount-tomeHoverFrame<=1 ? tomeHoverSpell : 0; }
+bool testTomePageRays() {
+    for(int mirror=0;mirror<2;mirror++)for(int mask:{7,32767}) {
+        const glm::vec3 up=glm::normalize(glm::vec3{.7f,.2f,.6f});
+        const glm::vec3 right=glm::normalize(glm::cross(up,glm::vec3{0,0,mirror ? -1.f : 1.f}));
+        const glm::vec3 n=glm::normalize(glm::cross(right,up)),center{13,-20,45};
+        int row=0;
+        for(int spell:tomeOrder)if(mask & (1<<spell)) {
+            const glm::vec3 target=center+up*((7.3f-row*.39f)-4.65f)*1.7f;
+            if(tomeRaySpell(target+n*12.f,-n,center,right,up,1.7f,mask)!=spell)return false;
+            if(tomeRaySpell(target-n*12.f,n,center,right,up,1.7f,mask)!=-1)return false;
+            if(tomeRaySpell(target+right*20.f+n*12.f,-n,center,right,up,1.7f,mask)!=-1)return false;
+            row++;
+        }
+    }
+    Con_Printf("ADVR TOME PAGE RAYS PASS\n");return true;
+}
+
 
 bool emptyHandPose(const hands::State& s, int hand, EmptyHand& out)
 {
@@ -6381,7 +6439,9 @@ extern "C" void VR_SetupViewEntities()
     setupBody(s);
     setupPauldrons();
     setupGadget(s);
-    flashlight::setupView(s, entities.flashlight);
+    railoptics::align();
+    flashlight::setupView(s, entities.flashlight, entities.flashlightGhost);
+    flail::frame(s);
     chainsaw::setupView(s); // the chainsaw's starter cord (vr_chainsaw.cpp)
     setupSawHandle();
     setupPouch(s);
@@ -6412,7 +6472,7 @@ extern "C" void VR_SetupViewEntities()
         for(auto& ve:entities.pouchGrenades)ve.visible=false;
         for(auto& ve:entities.ssgFrame)ve.visible=false;
         for(auto& ve:entities.ssgBarrels)ve.visible=false;
-        entities.gadget.visible=entities.flashlight.visible=entities.pouch.visible=entities.ammoPouch.visible=entities.sawHandle.visible=false;
+        entities.gadget.visible=entities.flashlightGhost.visible=entities.flashlight.visible=entities.pouch.visible=entities.ammoPouch.visible=entities.sawHandle.visible=false;
     }
     if(!posingNow)
     {
@@ -6499,8 +6559,6 @@ extern "C" void VR_SetupViewEntities()
         return;
     }
     lastAddedFrame = host_framecount;
-
-    if(cl.stats[STAT_QVR_DARKSIGHT])emissive::enchantLight(10000,glm::vec3{r_refdef.vieworg[0],r_refdef.vieworg[1],r_refdef.vieworg[2]},3);
 
     // The muzzle flashes on the weapons as drawn now (vr_weaponfx.cpp).
     weaponfx::frame(entities.weapon, entities.muzzleFlash, entities.enemyFlash);

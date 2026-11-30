@@ -452,6 +452,20 @@ bool culled(glm::vec3 mins, glm::vec3 maxs)
     return R_CullBox(a, b);
 }
 
+GLuint copyRegion(GLuint sceneFbo, GLuint color, int samples, const int viewport[4],
+                  int x0, int y0, int x1, int y1)
+{
+    const GLint format = color ? sceneFormat(color, samples) : GL_RGBA8;
+    if(x0 >= x1 || y0 >= y1 || !format || !ensureCopy(viewport[2], viewport[3], format)) return 0;
+    const Copy& copy = copies[viewSlot()];
+    GL_BindFramebufferFunc(GL_READ_FRAMEBUFFER, sceneFbo);
+    GL_BindFramebufferFunc(GL_DRAW_FRAMEBUFFER, copy.fbo);
+    GL_BlitFramebufferFunc(viewport[0]+x0, viewport[1]+y0, viewport[0]+x1, viewport[1]+y1,
+                           x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    R_SetupGL();
+    return copy.texture;
+}
+
 void draw()
 {
     const float strength = za::clamp(vr_heat_haze.value, 0.f, 1.f);
@@ -584,25 +598,17 @@ void draw()
     }
 
     // The copy: the part covered, resolved.
-    const GLint format = sceneFormat(color, samples);
-    if(!format || !ensureCopy(vw, vh, format))
-    {
-        return;
-    }
-    const Copy& copy = copies[viewSlot()];
+    GLuint sceneTexture;
     {
         QVR_GPU_PROFILE("copy");
-        GL_BindFramebufferFunc(GL_READ_FRAMEBUFFER, sceneFbo);
-        GL_BindFramebufferFunc(GL_DRAW_FRAMEBUFFER, copy.fbo);
-        GL_BlitFramebufferFunc(viewport[0] + x0, viewport[1] + y0, viewport[0] + x1, viewport[1] + y1, x0, y0, x1, y1,
-            GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        R_SetupGL();
+        sceneTexture = copyRegion(sceneFbo,color,samples,viewport,x0,y0,x1,y1);
+        if(!sceneTexture) return;
     }
 
     glEnable(GL_SCISSOR_TEST);
     glScissor(viewport[0] + x0, viewport[1] + y0, x1 - x0, y1 - y0);
     GL_UseProgram(program);
-    GL_BindNative(GL_TEXTURE6, GL_TEXTURE_2D, copy.texture);
+    GL_BindNative(GL_TEXTURE6, GL_TEXTURE_2D, sceneTexture);
     GL_BindNative(GL_TEXTURE8, GL_TEXTURE_2D, distances);
     GL_UniformMatrix4fvFunc(0, 1, GL_FALSE, r_framedata.viewproj);
     GL_Uniform4fFunc(1, eye.x, eye.y, eye.z, static_cast<float>(cl.time));
@@ -665,6 +671,18 @@ void draw()
 }
 
 } // namespace
+
+unsigned copySceneRegion(float left, float bottom, float right, float top)
+{
+    GLuint color, depth;
+    int samples, viewport[4];
+    const GLuint fbo = VR_SceneTarget(&color,&depth,&samples,viewport);
+    const int w = viewport[2], h = viewport[3];
+    // Include one texel of filtering outside the sampled patch.
+    return copyRegion(fbo,color,samples,viewport,
+        za::clamp(int(za::floor(left*w))-1,0,w), za::clamp(int(za::floor(bottom*h))-1,0,h),
+        za::clamp(int(za::ceil(right*w))+1,0,w), za::clamp(int(za::ceil(top*h))+1,0,h));
+}
 
 void applyPreset(int preset)
 {

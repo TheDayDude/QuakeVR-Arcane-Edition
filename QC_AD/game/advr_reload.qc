@@ -2,7 +2,7 @@
 // total-including-clips accounting. A physical round is NEVER part of that total.
 // Insert/refund adds its count back; extraction/ejection removes it immediately.
 float(entity r) ADVR_ManualType = {
-    if(!r || ADVR_IsTome(r) || r.advr_kind==ADVR_SAW)return 0;
+    if(!r || ADVR_IsTome(r) || (r.advr_kind==ADVR_SAW || r.advr_kind==ADVR_FLAMETHROWER))return 0;
     if(r.advr_kind==ADVR_CROSSBOW)return 5;
     return ADVR_AmmoType(r.advr_weapon);
 };
@@ -10,6 +10,8 @@ float(entity r) ADVR_ManualSsg = {return r && r.advr_weapon==IT_SUPER_SHOTGUN &&
 float(entity r) ADVR_ManualMagazine = {return r.advr_kind==ADVR_WIDOWMAKER || ADVR_ManualType(r)==2 || ADVR_ManualType(r)==4;};
 vector(float h) ADVR_ManualPort = {if(h)return self.loadportpos;return self.offloadportpos;};
 void() ADVR_ManualPrecache = {
+    precache_model("progs/advr_reload_hand.mdl");
+    precache_model(MODEL_PROJ_NG);
     precache_model("progs/advr_charge_handle.mdl");
     precache_sound("vr/bolt_pull.wav");precache_sound("vr/bolt_release.wav");
     precache_model("progs/advr_base_mag_nail.mdl");precache_model("progs/advr_base_mag_nail2.mdl");precache_model("progs/advr_base_mag_light.mdl");
@@ -31,7 +33,8 @@ void(entity p) ADVR_ManualModel = {
     else if(p.advr_round_type==1){
         if(p.advr_round_count>1)setmodel(p,"progs/vr_shell_pair.mdl");
         else setmodel(p,"progs/vr_shell_live.mdl");
-    }else if(p.advr_round_type==2){
+    }else if(p.advr_round_type==ADVR_LOOSE_NAIL)setmodel(p,MODEL_PROJ_NG);
+    else if(p.advr_round_type==2){
         if(p.advr_round_weapon==IT_SUPER_NAILGUN)setmodel(p,"progs/advr_base_mag_nail2.mdl");
         else setmodel(p,"progs/advr_base_mag_nail.mdl");
     }else if(p.advr_round_type==4){if(p.advr_round_kind==ADVR_PLASMA)setmodel(p,"progs/vr_mag_light.mdl");else setmodel(p,"progs/advr_base_mag_light.mdl");}
@@ -90,7 +93,10 @@ void(float h,float refund) ADVR_ManualRelease = {
     p.think=ADVR_ManualThink;p.nextthink=time+1;setorigin(p,p.origin);
     if(p.advr_grenade)ADVR_GrenadeReleased(p);
 };
-void() ADVR_ManualRefund = {ADVR_ManualRelease(0,1);ADVR_ManualRelease(1,1);};
+void() ADVR_ManualRefund = {
+    self.advr_mag_pull_record[0]=self.advr_mag_pull_record[1]=world;
+    ADVR_ManualRelease(0,1);ADVR_ManualRelease(1,1);
+};
 // Tome selection describes a package without allocating a loaded weapon record.
 void(entity r) ADVR_PouchDescriptor = {
     local float k;k=self.advr_pouch_selection;
@@ -202,6 +208,7 @@ void() ADVR_TestPouchPreview = {
 };
 // Plasma cells leave through the upward-facing socket, including empty cells.
 void(entity p,entity r,float h) ADVR_PlaceEjectedMagazine = {
+    p.advr_eject_player=self;p.advr_eject_uid=r.wi_uid;p.advr_eject_until=time+3;
     setorigin(p,ADVR_ManualPort(h));p.angles=ADVR_Angles(h);
     makevectors(p.angles);p.velocity='0 0 -35';
     if(r.advr_kind==ADVR_PLASMA){
@@ -210,15 +217,25 @@ void(entity p,entity r,float h) ADVR_PlaceEjectedMagazine = {
     }
 };
 // Magazine presence is independent of its remaining ammunition.
-void(float h) ADVR_ManualEject = {
-    local entity r,p;local float n,chunk,index;
-    r=ADVR_Hand(h);if(!ADVR_ManualType(r) || time<r.advr_reload_until)return;
+entity(float h) ADVR_ManualEject = {
+    local entity r,p;local float n,chunk,index,chamber;local string retained;
+    r=ADVR_Hand(h);if(!ADVR_ManualType(r) || r.advr_reload_ghost || time<r.advr_reload_until)return world;
     ADVR_ClampClip(r);n=r.wi_clip;
-    if(ADVR_ManualMagazine(r)){if(r.advr_mag_absent)return;r.advr_mag_absent=1;
+    if(ADVR_ManualMagazine(r)){if(r.advr_mag_absent)return world;r.advr_mag_absent=1;
+        if(!r.advr_needs_charge)chamber=min(n,ADVR_ChamberCapacity(r));
+        n=n-chamber;
         if(n<=0){p=ADVR_ManualProp(r,0);ADVR_PlaceEjectedMagazine(p,r,h);p.owner=self;p.advr_cooldown=time+0.15;}
-    }else if(n<=0)return;
+    }else if(n<=0)return world;
     ADVR_AmmoNormalize(r);
-    r.wi_clip=0;r.advr_mag_absent=1;
+    while(index<chamber){
+        retained=strcat(retained,ADVR_AmmoEntry(1,ADVR_AmmoDigit(r.advr_ammo,2),1+.05*ADVR_AmmoDigit(r.advr_ammo,3)));
+        ADVR_AmmoConsume(r,1);
+        index=index+1;
+    }
+    if(chamber)retained=strzone(retained);
+    index=0;
+    r.wi_clip=chamber;r.advr_mag_absent=1;
+    if(!chamber && (ADVR_ManualMagazine(r) || r.advr_weapon==IT_SHOTGUN))r.advr_needs_charge=1;
     if(ADVR_ManualType(r)!=5)ADVR_SetAmmo(r.advr_weapon,max(0,ADVR_Ammo(r.advr_weapon)-n));
     while(n>0){
         chunk=n;if(!ADVR_ManualMagazine(r))chunk=min(n,1);
@@ -229,13 +246,15 @@ void(float h) ADVR_ManualEject = {
         if(r.advr_kind!=ADVR_PLASMA)p.velocity=p.velocity+v_right*(index-1)*4;
         p.owner=self;p.advr_cooldown=time+0.15;index=index+1;
     }
+    if(chamber){ADVR_AmmoSet(r,retained);strunzone(retained);}
     r.advr_reload_until=time+0.25;r.advr_cooldown=max(r.advr_cooldown,r.advr_reload_until);
     sound(self,CHAN_AUTO,"vr/reload_mag_out.wav",0.45,ATTN_NORM);haptic(h,0,0.05,70,0.4);
+    return p;
 };
 void(float h) ADVR_SsgToggle = {
     local entity r,p;local float i;
     r=ADVR_Hand(h);
-    if(!ADVR_ManualSsg(r) || time<r.advr_reload_until || time<r.advr_cooldown || r.advr_animtime>0)return;
+    if(!ADVR_ManualSsg(r) || r.advr_reload_ghost || time<r.advr_reload_until || time<r.advr_cooldown || r.advr_animtime>0)return;
     if(r.advr_ssg_open){
         r.advr_ssg_open=0;sound(self,CHAN_AUTO,"vr/reload_ssg_close.wav",0.5,ATTN_NORM);
     }else{
@@ -257,19 +276,20 @@ void(float h) ADVR_SsgToggle = {
 float(float h) ADVR_ManualInsert = {
     local entity r,p;local float n,t;
     p=self.advr_round[h];r=ADVR_Hand(1-h);t=ADVR_ManualType(r);
-    if(!p || p.advr_grenade_fuse>0 || !t || p.advr_round_type!=t || time<r.advr_reload_until)return 0;
+    if(!p || r.advr_reload_ghost || p.advr_grenade_fuse>0 || !t || p.advr_round_type!=t || time<r.advr_reload_until)return 0;
     if(ADVR_ManualSsg(r) && !r.advr_ssg_open)return 0;
     if(t==1 && ((r.advr_kind==ADVR_WIDOWMAKER)!=(p.advr_round_kind==ADVR_WIDOWMAKER)))return 0;
     // Magazines and launcher rounds have different shapes and are not interchangeable.
     // Plasma and thunderbolt intentionally share energy cells, but their capacities differ.
     if((t==2 || t==3) && p.advr_round_weapon!=r.advr_weapon)return 0;
     if(ADVR_ManualMagazine(r) && !r.advr_mag_absent)return 0;
-    n=min(p.advr_round_count,ADVR_RecordCapacity(r)-r.wi_clip);if(n<=0)return 0;
+    n=ADVR_RecordCapacity(r);
+    if(!ADVR_ManualMagazine(r))n=n-r.wi_clip;
+    n=min(p.advr_round_count,n);if(n<=0)return 0;
     // Only an empty tube reload needs a manual cycle; topping up does not.
-    if(r.advr_weapon==IT_SHOTGUN && r.wi_clip==0)r.advr_needs_charge=1;
+    if((r.advr_weapon==IT_SHOTGUN || ADVR_ManualMagazine(r)) && r.wi_clip==0)r.advr_needs_charge=1;
     ADVR_AmmoInsert(r,p,n);
     r.wi_clip=r.wi_clip+n;r.advr_mag_absent=0;
-    if(ADVR_ManualMagazine(r))r.advr_needs_charge=1;
     if(t!=5)ADVR_SetAmmo(r.advr_weapon,ADVR_Ammo(r.advr_weapon)+n);
     p.advr_round_count=p.advr_round_count-n;
     r.advr_reload_until=time+0.22;r.advr_cooldown=max(r.advr_cooldown,r.advr_reload_until);
@@ -281,6 +301,24 @@ float(float h) ADVR_ManualInsert = {
     if(p.advr_round_count<=0){self.advr_round[h]=world;self.advr_round_guard[h]=time+0.2;remove(p);}
     else ADVR_ManualModel(p);
     return n;
+};
+// Ejected live rounds use the same grab, pouch and enchantment paths as reload ammo.
+void(entity r,float h,vector port) ADVR_EjectChamber = {
+    local entity p;
+    ADVR_ClampClip(r);
+    if(!r.wi_clip || r.advr_needs_charge || ADVR_ManualType(r)==4)return;
+    ADVR_AmmoNormalize(r);
+    p=ADVR_ManualProp(r,1);
+    if(ADVR_ManualType(r)==2)p.advr_round_type=ADVR_LOOSE_NAIL; // Loose nail, incompatible with magazine ports.
+    else {p.advr_round_kind=0;p.advr_round_weapon=IT_SHOTGUN;}
+    ADVR_ManualModel(p);
+    p.advr_enchant_type=ADVR_AmmoDigit(r.advr_ammo,2);p.advr_enchant_scale=1+.05*ADVR_AmmoDigit(r.advr_ammo,3);
+    ADVR_AmmoConsume(r,1);
+    r.wi_clip=r.wi_clip-1;
+    ADVR_SetAmmo(r.advr_weapon,ADVR_Ammo(r.advr_weapon)-1);
+    ADVR_PlaceEjectedMagazine(p,r,h);
+    setorigin(p,port);p.velocity=v_right*35+v_up*28;
+    p.owner=self;p.advr_cooldown=time+.15;
 };
 // The charging grip is independent of the supporting grip and of ammunition.
 // Measure against the moving gun's rail: walking or moving both hands together
@@ -294,15 +332,17 @@ void(float h,float grip,float old) ADVR_ChargeFrame = {
     supporting=(ADVR_Grip(h) || weaponanygrip(self,h)>0);
     axis=back-home;length=vlen(axis);
     if(self.advr_charge_guard[h] && (self.advr_charge_guard[h]!=r || vlen(ADVR_Pos(h)-(home+back)*.5)>6*max(.5,cvar("vr_world_scale"))))self.advr_charge_guard[h]=world;
-    if(cvar("vr_reload_mode")!=3 || !r || (pump && !supporting) || (!ADVR_ManualMagazine(r) && !pump) || ADVR_Hand(h) || self.health<=0 || self.advr_elder_until>time || length<1 || r.advr_mag_absent){
+    if(cvar("vr_reload_mode")!=3 || !r || r.advr_reload_ghost || (pump && !supporting) || (!ADVR_ManualMagazine(r) && !pump) || ADVR_Hand(h) || self.health<=0 || self.advr_elder_until>time || length<1){
         if(self.advr_charge_record[h])self.advr_charge_record[h].advr_charge_pull=0;
         self.advr_charge_record[h]=world;return;
     }
     axis=axis/length;delta=ADVR_Pos(h)-home;along=delta*axis;
     if(self.advr_charge_record[h] && self.advr_charge_record[h]!=r){self.advr_charge_record[h].advr_charge_pull=0;self.advr_charge_record[h]=world;}
     if(!self.advr_charge_record[h]){
-        if(!r.advr_needs_charge || !grip || old || self.advr_round[h] || self.advr_round_guard[h]>time || (ADVR_HandBusy(h) && !(pump && weaponanygrip(self,h)>0)) || self.advr_magic_book || ADVR_FGPulled(h) || ragdollheld(self,h)>0)return;
+        if(!grip || old || self.advr_round[h] || self.advr_round_guard[h]>time || (ADVR_HandBusy(h) && !(pump && weaponanygrip(self,h)>0)) || self.advr_magic_book || ADVR_FGPulled(h) || ragdollheld(self,h)>0)return;
         if(vlen(delta)>3*max(.5,cvar("vr_world_scale")))return;
+        if(!pump && (self.advr_mag_pull_record[h] ||
+            (!r.advr_mag_absent && vlen(ADVR_Pos(h)-ADVR_ManualPort(1-h))<vlen(delta))))return;
         self.advr_charge_record[h]=r;self.advr_charge_start[h]=along;self.advr_charge_full[h]=0;r.advr_bolt_sound=0;
         haptic(h,0,.035,70,.25);
     }
@@ -313,6 +353,8 @@ void(float h,float grip,float old) ADVR_ChargeFrame = {
     }
     if(r.advr_charge_pull>=.85 && lateral<3*max(.5,cvar("vr_world_scale")) && !self.advr_charge_full[h]){
         self.advr_charge_full[h]=1;haptic(h,0,.06,90,.45);
+        ADVR_EjectChamber(r,1-h,back);
+        if(pump)r.advr_needs_charge=1;
     }
     closed=(pump && grip && self.advr_charge_full[h] && r.advr_charge_pull<=.15 && lateral<3*max(.5,cvar("vr_world_scale")));
     release=(!grip && old);
@@ -321,24 +363,65 @@ void(float h,float grip,float old) ADVR_ChargeFrame = {
     if(lateral>7*max(.5,cvar("vr_world_scale")))release=1;
     if(release){
         if(ADVR_IntegratedBolt(r) && r.advr_bolt_sound)sound(self,CHAN_AUTO,"vr/bolt_release.wav",.5,ATTN_NORM);
-        if(self.advr_charge_full[h] && (!pump || closed) && lateral<7*max(.5,cvar("vr_world_scale"))){
-            r.advr_needs_charge=0;self.advr_fg_rearm[1-h]=1;
+        if(self.advr_charge_full[h] && (!pump || closed)){
+            if(pump || !r.advr_mag_absent || !r.wi_clip)r.advr_needs_charge=(r.wi_clip==0);
+            self.advr_fg_rearm[1-h]=1;
             if(!ADVR_IntegratedBolt(r))sound(self,CHAN_AUTO,"vr/reload_full.wav",.5,ATTN_NORM);haptic(1-h,0,.045,80,.3);
         }
         r.advr_charge_pull=0;self.advr_charge_record[h]=world;self.advr_charge_guard[h]=r;self.advr_round_guard[h]=time+.15;
     }
 };
 
+// Keep the magazine seated until the hand moves clear of the moving socket.
+float(float h,float trigger,float old) ADVR_MagazinePull = {
+    local entity r,p,latched;
+    local vector pos,port;
+    local float distance,scale;
+    r=ADVR_Hand(1-h);
+    latched=self.advr_mag_pull_record[h];
+    if(!trigger || cvar("vr_reload_mode")!=3 || !r || !ADVR_ManualMagazine(r) ||
+       r.advr_reload_ghost || r.advr_mag_absent || time<r.advr_reload_until ||
+       ADVR_Hand(h) || self.advr_round[h] || self.advr_magic_book ||
+       self.health<=0 || self.advr_elder_until>time || (latched && latched!=r)){
+        self.advr_mag_pull_record[h]=world;
+        return 0;
+    }
+
+    pos=ADVR_Pos(h);port=ADVR_ManualPort(1-h);
+    distance=vlen(pos-port);scale=max(.5,cvar("vr_world_scale"));
+    if(!latched){
+        if(old || distance>4*scale || ADVR_HandBusy(h) || ADVR_FGPulled(h) || ragdollheld(self,h)>0)return 0;
+        traceline(pos,port,TRUE,self);
+        if(trace_fraction<1)return 0;
+        self.advr_mag_pull_record[h]=r;
+        self.advr_mag_pull_start[h]=distance;
+        haptic(h,0,.035,70,.25);
+        return 1;
+    }
+
+    if(distance<max(2,cvar("vr_ad_reload_port_reach")) ||
+       distance-self.advr_mag_pull_start[h]<4*scale)return 1;
+    self.advr_mag_pull_record[h]=world;
+    traceline(pos,port,TRUE,self);
+    if(trace_fraction<1 || ADVR_HandBusy(h) || ADVR_FGPulled(h) || ragdollheld(self,h)>0)return 0;
+    p=ADVR_ManualEject(1-h);
+    ADVR_ManualCatch(p,h);
+    return 1;
+};
+
 void() ADVR_ManualFrame = {
-    local float h,near,grip,old,release,secondary,flick,reach,trigger;local entity p;local vector pos;
+    local float h,near,grip,old,release,secondary,flick,reach,trigger,oldtrigger,launcherY;local entity p;local vector pos;
+    launcherY=(self.vrbits0 & 524288)!=0 && (self.advr_main.advr_mounted[4] || self.advr_off.advr_mounted[4]);
+    if(launcherY && !self.advr_round_secondary[0])
+        ADVR_LauncherButton(self.advr_main.advr_mounted[4]!=world);
     // Hand grenades remain available with either reload mode.
     if(cvar("vr_reload_mode")!=3){for(h=0;h<2;h=h+1)if(self.advr_round[h] && !self.advr_round[h].advr_grenade)ADVR_ManualRelease(h,1);}
     for(h=0;h<2;h=h+1){
         if(h)secondary=(self.vrbits0 & 1048576)!=0;else secondary=(self.vrbits0 & 524288)!=0;
-        if(!h && self.impulse==44)secondary=1; // D-pad Left shares the Y/B edge and cooldown logic.
+        if(!h && self.impulse==44)secondary=1;
         if(h)flick=(self.vrbits0 & 4096) && !(self.vrbits0 & 8192);
         else flick=(self.vrbits0 & 1024) && !(self.vrbits0 & 2048);
-        if(cvar("vr_reload_mode")==3){
+        if((h || !launcherY) && cvar("vr_reload_mode")==3){
             if(ADVR_ManualSsg(ADVR_Hand(h))){
                 if((ADVR_Hand(h).advr_ssg_open && flick) || (!ADVR_Hand(h).advr_ssg_open && secondary && !self.advr_round_secondary[h]))ADVR_SsgToggle(h);
             }else if(secondary && !self.advr_round_secondary[h])ADVR_ManualEject(h);
@@ -346,9 +429,10 @@ void() ADVR_ManualFrame = {
         self.advr_round_secondary[h]=secondary;
         pos=ADVR_Pos(h);grip=ADVR_Grip(h);old=self.advr_round_grip[h];self.advr_round_grip[h]=grip;
         trigger=(h ? self.button0 : self.button3);
-        ADVR_ChargeFrame(h,trigger,self.advr_charge_trigger[h]);
-        self.advr_charge_trigger[h]=trigger;
-        if(self.advr_charge_record[h])continue;
+        oldtrigger=self.advr_charge_trigger[h];self.advr_charge_trigger[h]=trigger;
+        if(ADVR_SightInput(h,grip,trigger,oldtrigger))continue;
+        if(!self.advr_mag_pull_record[h])ADVR_ChargeFrame(h,trigger,oldtrigger);
+        if(self.advr_charge_record[h] || ADVR_MagazinePull(h,trigger,oldtrigger))continue;
         near=(cvar("vr_reload_mode")==3 && vlen(pos-self.ammopouchpos)<max(2,cvar("vr_ad_reload_pouch_reach")));
         if((h && self.mainhand_hotspot==11) || (!h && self.offhand_hotspot==11))near=2;
         if(grip && !old){dprint("RELOAD GRIP h=");dprint(ftos(h));dprint(" distance=");dprint(ftos(vlen(pos-self.ammopouchpos)));dprint(" busy=");dprint(ftos(ADVR_HandBusy(h)));dprint(" gun=");dprint(ftos(ADVR_ManualType(ADVR_Hand(1-h))));dprint("\n");}
@@ -377,7 +461,7 @@ void() ADVR_ManualFrame = {
 };
 
 void() ADVR_TestCharging = {
-    local entity r,p;local float h,i,w,k,before,mode,sticky;
+    local entity r,p;local float h,i,w,k,before,mode,sticky,reserve;
     mode=cvar("vr_reload_mode");sticky=cvar("vr_weapon_grip_mode");
     cvar_set("vr_reload_mode","3");self.health=100;self.advr_main=self.advr_off=world;
     self.advr_magic_book=world;self.advr_elder_until=0;self.vrbits0=16384;
@@ -419,6 +503,26 @@ void() ADVR_TestCharging = {
         cvar_set("vr_weapon_grip_mode","1");r.advr_needs_charge=1;self.advr_round_guard[h]=0;self.handpos=self.offhandpos='110 100 100';
         ADVR_ChargeFrame(h,1,0);self.handpos=self.offhandpos='107 100 100';ADVR_ChargeFrame(h,1,1);ADVR_ChargeFrame(h,0,1);
         ADVR_Assert(!r.advr_needs_charge && !self.advr_charge_record[h],"trigger release chambers even with sticky grip");
+        before=r.wi_clip;self.advr_round_guard[h]=0;self.handpos=self.offhandpos='110 100 100';
+        ADVR_ChargeFrame(h,1,0);self.handpos=self.offhandpos='107 100 100';ADVR_ChargeFrame(h,1,1);ADVR_ChargeFrame(h,0,1);
+        ADVR_Assert(r.wi_clip==before-(w!=IT_LIGHTNING) && !r.advr_needs_charge,"re-rack ejects one live round from mechanical guns only");
+        if(ADVR_ManualType(r)==2){
+            p=find(world,classname,"advr_reload_round");
+            while(p && p.advr_eject_uid!=r.wi_uid)p=find(p,classname,"advr_reload_round");
+            ADVR_Assert(p.advr_round_type==ADVR_LOOSE_NAIL && p.advr_round_count==1,"racking drops a grabbable loose nail");
+            reserve=self.ammo_nails;self.advr_round_guard[h]=0;ADVR_ManualCatch(p,h);ADVR_ManualRelease(h,1);
+            ADVR_Assert(self.ammo_nails==reserve+1 && !self.advr_round[h],"pouch recovers exactly one loose nail");
+        }
+        r.advr_reload_until=0;p=ADVR_ManualEject(1-h);
+        ADVR_Assert(r.wi_clip==ADVR_ChamberCapacity(r) && p.advr_round_count+r.wi_clip==before-(w!=IT_LIGHTNING),"magazine removal leaves one shot");
+        self.advr_round[h]=p;r.advr_reload_until=0;
+        ADVR_Assert(ADVR_ManualInsert(h)>0 && !r.advr_needs_charge,"swapping a magazine keeps the chamber ready");
+        r.advr_reload_until=0;p=ADVR_ManualEject(1-h);
+        r.advr_reload_until=r.advr_cooldown=r.advr_animtime=0;self.advr_fg_rearm[1-h]=0;
+        self.button0=self.button3=1;ADVR_Fire(1-h);self.button0=self.button3=0;
+        ADVR_Assert(!r.wi_clip && r.advr_mag_absent,"last shot fires without a magazine");
+        self.advr_round[h]=p;r.advr_reload_until=0;
+        ADVR_Assert(ADVR_ManualInsert(h)>0 && r.advr_needs_charge,"after firing the last shot a replacement needs charging");
         ADVR_SetHand(1-h,world);remove(r);
     }
     // The shotgun action must complete both halves of its stroke, in either hand.
@@ -446,6 +550,11 @@ void() ADVR_TestCharging = {
         ADVR_Assert(!r.advr_needs_charge && !self.advr_charge_record[h] && r.wi_clip==before,"forward stroke chambers without changing ammo");
         r.advr_reload_until=0;self.advr_round_guard[h]=0;p=ADVR_ManualProp(r,1);self.advr_round[h]=p;
         ADVR_Assert(ADVR_ManualInsert(h)==1 && !r.advr_needs_charge,"partial shotgun top-up does not require pump");
+        before=self.ammo_shells;self.advr_round_guard[h]=0;
+        ADVR_ChargeFrame(h,1,0);self.handpos=self.offhandpos='97 100 100';ADVR_ChargeFrame(h,1,1);
+        ADVR_Assert(r.wi_clip==1 && self.ammo_shells==before-1 && r.advr_needs_charge,"rear stroke ejects one live shell");
+        self.handpos=self.offhandpos='100 100 100';ADVR_ChargeFrame(h,1,1);
+        ADVR_Assert(!r.advr_needs_charge && r.wi_clip==1,"forward stroke feeds the remaining shell");
         r.advr_pump_until=time+.15;ADVR_Assert(ADVR_PumpPull(r)>.99,"automatic cycle reaches rear");
         r.advr_pump_until=time;ADVR_Assert(ADVR_PumpPull(r)==0,"automatic cycle returns forward");
         ADVR_SetHand(1-h,world);remove(r);
@@ -453,6 +562,41 @@ void() ADVR_TestCharging = {
     dprint("ADVR PUMP PASS\n");
     cvar_set("vr_reload_mode",ftos(mode));cvar_set("vr_weapon_grip_mode",ftos(sticky));
     self.advr_round_guard[0]=self.advr_round_guard[1]=0;ADVR_Sync();dprint("ADVR CHARGING PASS\n");
+};
+
+void() ADVR_TestMagazinePull = {
+    local entity r,p;
+    local float h,n,reach;
+    local vector port,hand;
+    reach=max(max(2,cvar("vr_ad_reload_port_reach")),4*max(.5,cvar("vr_world_scale")))+1;
+    for(h=0;h<2;h=h+1){
+        ADVR_Reset();self.advr_initialized=1;self.health=100;self.vrbits0=16384;
+        r=ADVR_Record(IT_NAILGUN);ADVR_SetHand(1-h,r);
+        n=7*h;r.wi_clip=n;self.ammo_nails=60;
+        if(n)ADVR_AmmoSet(r,ADVR_AmmoEntry(n,2,1.1));
+        port=self.origin+'0 0 8';
+        self.loadportpos=self.offloadportpos=port;
+        self.handpos=self.offhandpos=port;
+        self.chargehome=self.offchargehome=self.chargeback=self.offchargeback=port;
+        self.button0=h;self.button3=!h;
+        ADVR_ManualFrame();
+        ADVR_Assert(self.advr_mag_pull_record[h]==r && !r.advr_mag_absent,"trigger grips seated magazine");
+        self.button0=self.button3=0;ADVR_ManualFrame();
+        ADVR_Assert(!self.advr_mag_pull_record[h] && !r.advr_mag_absent,"early release cancels magazine pull");
+        self.button0=h;self.button3=!h;ADVR_ManualFrame();
+        self.handpos=self.offhandpos=port+'0 0 2';
+        self.loadportpos=self.offloadportpos=self.handpos;
+        ADVR_ManualFrame();
+        ADVR_Assert(!r.advr_mag_absent,"moving both hands together keeps magazine seated");
+        hand=self.loadportpos+'0 0 1'*reach;self.handpos=self.offhandpos=hand;
+        ADVR_ManualFrame();p=self.advr_round[h];
+        ADVR_Assert(p && p.advr_round_holder==self && p.origin==hand && !p.vr_rigid,"pull transfers magazine straight to hand");
+        ADVR_Assert(r.advr_mag_absent && r.wi_clip==h && p.advr_round_count==n-h && self.ammo_nails==60-n+h,"pull conserves empty and partial magazines");
+        if(n)ADVR_Assert(p.advr_enchant_type==2,"pulled magazine keeps enchantment");
+        self.button0=self.button3=0;ADVR_ManualFrame();
+        ADVR_Assert(self.advr_round[h]==p,"trigger release keeps extracted magazine held");
+        self.advr_round[h]=world;remove(p);
+    }
 };
 
 void() ADVR_TestManualReload = {
@@ -473,7 +617,8 @@ void() ADVR_TestManualReload = {
     self.advr_main=world;self.ammo_nails=60;r=ADVR_Record(IT_NAILGUN);self.advr_main=r;r.wi_clip=7;
     ADVR_AmmoSet(r,ADVR_AmmoEntry(7,1,1.1));
     r.advr_reload_until=0;ADVR_ManualEject(1);p=find(world,classname,"advr_reload_round");
-    ADVR_Assert(p.advr_round_count==7 && r.wi_clip==0 && self.ammo_nails==53,"partial magazine eject preserves seven rounds");
+    ADVR_Assert(p.advr_round_count==6 && r.wi_clip==1 && self.ammo_nails==54,"partial magazine eject leaves one chambered nail");
+    ADVR_Assert(p.advr_eject_player==self && p.advr_eject_uid==r.wi_uid && p.advr_eject_until==time+3,"ejected magazine has three-second parent weapon collision grace");
     ADVR_Assert(p.advr_enchant_type==1 && fabs(p.advr_enchant_scale-1.1)<.001,"ejected magazine retains its permanent infusion");
     self.advr_round_guard[0]=0;ADVR_ManualCatch(p,0);r.advr_reload_until=0;ADVR_ManualInsert(0);
     ADVR_Assert(r.wi_clip==7 && self.ammo_nails==60,"partial magazine reinsertion conserves ammo");
@@ -543,7 +688,7 @@ void() ADVR_TestManualReload = {
     p=self.advr_off=ADVR_Record(IT_SUPER_NAILGUN);p.wi_clip=7;p.advr_mag_absent=0;p.advr_reload_until=0;
     self.vrbits0=0;self.advr_round_secondary[0]=self.advr_round_secondary[1]=0;
     self.impulse=44;ADVR_ManualFrame();self.impulse=0;
-    ADVR_Assert(p.advr_mag_absent && p.wi_clip==0 && !r.advr_mag_absent,"D-pad Left ejects only the left-hand magazine");
+    ADVR_Assert(p.advr_mag_absent && p.wi_clip==1 && !r.advr_mag_absent,"D-pad Left ejects only the left-hand magazine");
     p.advr_weapon=IT_SUPER_SHOTGUN;p.advr_kind=0;p.advr_ssg_open=0;p.advr_ssg_spent=2;p.advr_reload_until=p.advr_cooldown=p.advr_animtime=0;
     self.advr_round_secondary[0]=0;self.impulse=44;ADVR_ManualFrame();self.impulse=0;
     ADVR_Assert(p.advr_ssg_open && p.advr_ssg_spent==0,"D-pad Left opens the left SSG and ejects spent shells");
@@ -554,14 +699,15 @@ void() ADVR_TestManualReload = {
         r.wi_clip=7;r.advr_reload_until=0;ADVR_AmmoSet(r,ADVR_AmmoEntry(7,2,1.1));
         ADVR_ManualEject(h);p=find(world,classname,"advr_reload_round");
         makevectors(ADVR_Angles(h));
-        ADVR_Assert(p.model=="progs/vr_mag_light.mdl" && p.velocity*v_up>60 && p.advr_round_count==7,"plasma cylinder ejects upward with its remaining charge");
-        ADVR_Assert(r.advr_mag_absent && r.wi_clip==0,"plasma socket becomes empty");
+        ADVR_Assert(p.model=="progs/vr_mag_light.mdl" && p.velocity*v_up>60 && p.advr_round_count==6,"plasma cylinder ejects upward with its remaining charge");
+        ADVR_Assert(r.advr_mag_absent && r.wi_clip==1,"plasma retains charge after the cylinder is removed");
         self.advr_round_guard[1-h]=0;ADVR_ManualCatch(p,1-h);r.advr_reload_until=0;ADVR_ManualInsert(1-h);
         ADVR_Assert(!r.advr_mag_absent && r.wi_clip==7 && self.ammo_cells==60 && ADVR_AmmoDigit(r.advr_ammo,2)==2,"plasma cylinder reinsertion preserves charge and enchantment");
         r.wi_clip=0;ADVR_AmmoSet(r,"");r.advr_reload_until=0;ADVR_ManualEject(h);
         p=find(world,classname,"advr_reload_round");makevectors(ADVR_Angles(h));
         ADVR_Assert(p.advr_round_count==0 && p.velocity*v_up>60,"empty plasma cell also ejects upward");
     }
+    ADVR_TestMagazinePull();
     ADVR_Reset();cvar_set("vr_reload_mode",ftos(mode));bprint("ADVR MANUAL RELOAD PASS\n");
 };
 

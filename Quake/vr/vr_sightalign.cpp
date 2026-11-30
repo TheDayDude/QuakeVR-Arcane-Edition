@@ -86,7 +86,7 @@ constexpr Table table[] = {
 // No sights: melee weapons and the hand. (The monsters' guns' lights and screens are not sights: their modelled sights,
 // make_enemyguns.py's, are in the table.)
 constexpr const char* melee[] = {
-    "progs/v_axe.mdl", "progs/v_hammer.mdl", "progs/v_ksword.mdl", "progs/v_hksword.mdl", "progs/v_chainsaw.mdl",
+    "progs/v_axe.mdl", "progs/v_hammer.mdl", "progs/v_ksword.mdl", "progs/v_hksword.mdl", "progs/advr_judicator.mdl", "progs/v_chainsaw.mdl",
     "progs/hand.mdl", "progs/v_crowbar.mdl", "progs/advr_hammer.mdl", "progs/advr_tome.mdl", "progs/advr_fury1.mdl", "progs/advr_fury2.mdl",
 };
 

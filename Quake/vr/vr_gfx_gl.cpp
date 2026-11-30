@@ -240,6 +240,14 @@ void main()
     result = screen();
 #elif MODE == 5
     result = hologram();
+#elif MODE == 6
+    // Integrate the original Quake glyph over the pixel footprint. Keep its
+    // silhouette, but avoid hard-cutoff sparkle on sloping, distant pages.
+    vec2 dx=dFdx(uv), dy=dFdy(uv);
+    float coverage=0.0;
+    for(int y=0;y<4;y++)for(int x=0;x<4;x++)
+        coverage+=texture(Tex,uv+dx*((float(x)+0.5)/4.0-0.5)+dy*((float(y)+0.5)/4.0-0.5)).a;
+    result=vec4(color.rgb,color.a*coverage/16.0);
 #else
     result = color;
 #endif
@@ -274,7 +282,7 @@ void main()
 )";
 
 // One program per shade and whether it blends without writing depth (programFor): 0 not made yet.
-constexpr int shadeCount = static_cast<int>(Shade::Hologram) + 1;
+constexpr int shadeCount = static_cast<int>(Shade::Ink) + 1;
 GLuint programs[shadeCount][2][2]{}; // [shade][blended][retro: Shade::Texture's with retro textures]
 bool programFailed[shadeCount][2][2]{};
 

@@ -286,6 +286,7 @@ gh_movemonster  : Monster movement when impacted by chain
 ======================================================================*/
 void() worldspawn =
 {
+    if(QVR_AD_API==1){precache_model("progs/advr_mana_potion.mdl");precache_sound(SOUND_HEAL25);}
 	dprint ("\b[WORLDSPAWN]\b function started ...\n");
 	lastspawn = world;
 	InitBodyQue ();
@@ -458,6 +459,11 @@ void() worldspawn =
 	precache_model ("progs/advr_shadowaxe.mdl");
 	precache_model ("progs/advr_widowmaker.mdl");
 	precache_model ("progs/advr_plasma.mdl");
+	precache_model("progs/advr_rail_reflex.mdl");
+	precache_model("progs/advr_rail_laser.mdl");
+    precache_model("progs/advr_rail_scope.mdl");
+    precache_model("progs/advr_rail_holo.mdl");
+    precache_model("progs/advr_rail_launcher.mdl");
 	precache_sound ("reload1.wav");
     ADVR_ManualPrecache();
 	precache_sound("vr/headshot.wav");
@@ -465,8 +471,20 @@ void() worldspawn =
     precache_model("progs/v_ksword.mdl");
     precache_model("progs/v_hksword.mdl");
     precache_model("progs/v_chainsaw.mdl");
+    precache_model("progs/advr_flamethrower.mdl");
+    precache_model(SBURST_FLAME);
+    precache_sound("enforcer/pyro_flameon.wav");
+    precache_sound("enforcer/pyro_flameoff.wav");
     precache_model("progs/advr_crossbow.mdl");
     precache_model("progs/advr_hammer.mdl");
+    precache_model("progs/advr_mace.mdl");
+    precache_model("progs/advr_judicator.mdl");
+    precache_sound("judge/magic_hit.wav");
+    precache_model("progs/advr_flail.mdl");
+    precache_model("progs/advr_flail_head.mdl");
+    precache_model("progs/advr_flail_world.mdl");
+    precache_sound("gibs/gibchain.wav");
+    precache_sound("player/axhit2.wav");
     precache_model("progs/advr_fury1.mdl");
     precache_model("progs/advr_fury2.mdl");
     precache_model("progs/advr_fury_charge.mdl");
@@ -509,7 +527,12 @@ void() worldspawn =
     precache_sound("weapons/bolt_hit2.wav");
     precache_sound("weapons/bolt_hit3.wav");
     precache_sound("weapons/bolt_hit4.wav");
+    precache_sound("vr/saw_pull_weak.wav");
+    precache_sound("vr/saw_pull.wav");
+    precache_sound("vr/saw_start.wav");
+    precache_sound("vr/saw_idle.wav");
     precache_sound("vr/saw_run.wav");
+    precache_sound("vr/saw_cut.wav");
     precache_sound("vr/saw_stall.wav");
 	precache_model ("progs/hand.mdl"); // An empty tracked hand must still have a model
 	precache_model ("progs/v_axe.mdl"); // Handless QuakeVR held models

@@ -247,6 +247,7 @@ PALETTE_BUFFER
 NOISE_FUNCTIONS
 "\n"
 "layout(location=0) uniform vec4 Params;\n"
+"layout(location=11) uniform float Darksight;\n"
 QVR_POSTPROCESS_UNIFORMS // QVR: the eyes' bloom (vr_bloom.cpp), under-water view (vr/vr_water.cpp), tone curve, grade and dither (vr/vr_tonemap.cpp)
 "\n"
 "layout(location=0) out vec4 out_fragcolor;\n"
@@ -276,6 +277,7 @@ QVR_POSTPROCESS_WATER_BLOOM // QVR: under water, the view wobbled and blurred; t
 "	out_fragcolor = vec4(pow(out_fragcolor.rgb, vec3(gamma)), 1.0);\n"
 QVR_POSTPROCESS_GRADE_DITHER // QVR: graded (vr_grade) and dithered into the 8-bit image
 "#endif // PALETTIZE\n"
+QVR_POSTPROCESS_DARKSIGHT
 "}\n";
 
 ////////////////////////////////////////////////////////////////
@@ -1205,6 +1207,8 @@ NOISE_FUNCTIONS
 "	vec4	WoundSide; // QVR: (vr/vr_wounds.cpp) xy the bones of its right side (bits 0..23, 24..47, as whole numbers: your body's mask is one a side), z painting only side z - 1 (0: all; drawn, negative: -(the layer + 1) of the blood on yours not yours, chunky), w the blood's opacity\n"\
 "	vec4	Retro; // QVR: retro textures (vr_retro.h): x its set (0 none), yz its skin's Quake size (0: the texture's own); w retro lighting's (vr_retrolight.h): a Quake texel's share of the texture's (0: 1)\n"\
 "	vec4	RetroPart; // QVR: your body's parts by bone (vr/vr_retro.cpp bodyParts): xy the low bits of bones 0..23, 24..47, zw the high bits\n"\
+"\tvec4 AmmoMask;\n"\
+"\tvec4 AmmoEnchant; // QVR: loaded magazine glow and reference pose\n"\
 "\tvec4 Enchant; // QVR: additive elemental weapon glow\n"\
 "};\n"\
 "\n"\
@@ -1311,7 +1315,12 @@ QVR_ALIAS_VS_OUTPUTS // QVR: the alias vertex shader's Quake VR outputs
 "	out_pdepth = inst.Glow.w; // QVR: parallax mapping's depth (vr_parallax_models)\n"
 "	out_texcoord = in_uv;\n"
 "	PoseVertex pose1 = GetPoseVertex(inst.Pose1);\n"
-"	PoseVertex pose2 = GetPoseVertex(inst.Pose2);\n"
+"\tPoseVertex pose2 = GetPoseVertex(inst.Pose2);\n"
+"\tout_magazine = 0.0;\n"
+"\tif(inst.AmmoMask.w > 0.0) {\n"
+"\t vec3 delta = GetPoseVertex(uint(inst.AmmoMask.w)).pos - inst.AmmoMask.xyz;\n"
+"\t out_magazine = dot(delta, delta) < 0.5 && distance(GetPoseVertex(0u).pos, inst.AmmoMask.xyz) > 2.0 ? 1.0 : 0.0;\n"
+"\t}\n"
 "	mat4x3 worldmatrix = transpose(mat3x4(inst.WorldMatrix[0], inst.WorldMatrix[1], inst.WorldMatrix[2]));\n"
 "	vec3 lerpedPos = mix(pose1.pos, pose2.pos, inst.Blend);\n"
 "	lerpedPos = ZeroBlend(lerpedPos, inst); // QVR: blend towards frame 0 (vr/vr_render.cpp)\n"

@@ -1,5 +1,6 @@
 // Engine contract for the AD interaction adapter. AD retains its native weapon bits.
 var float QVR_AD_API = 1;
+const float ADVR_LOOSE_NAIL = 6;
 .vector v_viewangle;
 .float vryaw;
 .vector handpos;
@@ -32,6 +33,8 @@ var float QVR_AD_API = 1;
 .float advr_bolt_sound; // pull sound has played for this manual stroke
 .float advr_pump_until; // transient automatic pump animation
 .entity advr_charge_record[2];
+.entity advr_mag_pull_record[2];
+.float advr_mag_pull_start[2];
 .entity advr_charge_guard[2];
 .float advr_charge_start[2];
 .float advr_charge_trigger[2];
@@ -60,7 +63,7 @@ void() ADVR_ManualPrecache;
 void() ADVR_ManualRefund;
 float(float h) ADVR_MagicBlocked;
 float(entity r) ADVR_ManualType;
-void(float h) ADVR_ManualEject;
+entity(float h) ADVR_ManualEject;
 void(entity p,float h) ADVR_ManualCatch;
 .vector muzzlepos;
 .vector offmuzzlepos;
@@ -287,14 +290,24 @@ void() ADVR_RagdollPrecache;
 float ADVR_SWORD=1, ADVR_HELLSWORD=2, ADVR_SAW=3, ADVR_PLASMA=4, ADVR_AXE=5, ADVR_SSG=6, ADVR_WIDOWMAKER=7, ADVR_SHADOWAXE=8, ADVR_CROSSBOW=9, ADVR_HAMMER=10;
 .float advr_kind;
 .float advr_drop_done;
+const float ADVR_SAW_RUNNING = 4;
+const float ADVR_SAW_CHAIN = 8;
+
+// Server state for the engine's chainsaw cord and weapon flags.
 .float advr_saw_audio[2];
+.float advr_saw_cord_prev;
+.float advr_saw_flags;
+.float advr_saw_pulls;
+.float advr_saw_fail_pulls;
+.float advr_saw_cut_until;
+.float advr_saw_buzz_next;
 string(entity r) ADVR_RecordModel;
 float(entity r) ADVR_RecordCapacity;
 float(entity r) ADVR_PackRecord;
 vector(float h) ADVR_WeaponTip;
 void() ADVR_EnemyDrop;
-void(float h) ADVR_SawFrame;
-void(float h) ADVR_SawAudio;
+void(float h, float pressed) ADVR_SawFrame;
+void(float h) ADVR_SawStopAudio;
 float(entity player,float hand) weaponanygrip = #0;
 float(string model,string key) weaponvalue = #0;
 vector(vector velocity,vector flick,float mass,float hands) throwvelocity = #0;
@@ -345,6 +358,29 @@ float(entity e,float frameA,float frameB,vector mins,vector maxs,float range) ra
 .void() advr_hammer_resume;
 .float advr_hammer_time, advr_hammer_armed, advr_hammer_slam;
 .vector advr_hammer_tip;
+.entity advr_sight_hover[2], advr_sight_detached[2];
+.float advr_sight_hover_time[2];
+void(entity p,float h) ADVR_SightCatch;
+.entity advr_sight_hand[2], advr_sight_ghost[2], advr_sight_pull[2], advr_sight_last[2], advr_mounted[5];
+.float advr_spell_queue;
+float(float hand) ADVR_LauncherButton;
+float(entity r) ADVR_LauncherCount;
+float(entity r) ADVR_LauncherPack;
+void(entity r,float packed) ADVR_LauncherRestore;
+.entity advr_sight_record, advr_sight_ground;
+.float advr_flashlight_slide;
+float(entity r,float first) ADVR_SightPack;
+void(entity r,float packed,float first) ADVR_SightRestore;
+void(entity r,entity prop) ADVR_SightDropGun;
+float parm54,parm55,parm56,parm57,parm58,parm59,parm60,parm61,parm62;
+float parm63,parm64,parm65,parm66,parm67,parm68,parm69,parm70;
+float parm71,parm72,parm73,parm74,parm75,parm76,parm77,parm78;
+.float advr_slide, advr_sight_bytrigger[2], advr_sight_distance[2];
+vector(entity player,float hand,float query,string expected_model,optional entity ground) weaponrail = #0;
+void() ADVR_SightStock;
+void() ADVR_SightPose;
+void(float h) ADVR_SightRelease;
+float(float h,float grip,float trigger,float oldtrigger) ADVR_SightInput;
 void() ADVR_RangeSetup;
 
 
@@ -367,7 +403,12 @@ float(entity target,entity attacker,vector at,vector dir,float damage) ADVR_Mele
 float(entity e,vector blade,float settle) ragdolldecap = #0;
 vector(entity e,float what) ragdollcut = #0;
 
-float ADVR_TOME=13, ADVR_DEBUGTOME=14;
+float ADVR_TOME=13, ADVR_DEBUGTOME=14, ADVR_FLAIL=15, ADVR_MACE=16, ADVR_JUDICATOR=17, ADVR_FLAMETHROWER=18;
+void(float h, float pressed) ADVR_FlamethrowerFire;
+void(float h) ADVR_FlamethrowerAudio;
+.float advr_flame_audio[2];
+.vector vr_flail_head,vr_flail_headvel,vr_flail_offhead,vr_flail_offheadvel;
+.float vr_flail_taken,vr_flail_offtaken;
 .float advr_haste_until;
 .float advr_darksight_until;
 float(entity r) ADVR_HasteRate;
@@ -392,10 +433,11 @@ void(float h) ADVR_SlipPreview;
 float(float h) ADVR_SlipCast;
 void(entity target,entity attacker) ADVR_SlipHit;
 void() ADVR_TestSlipstep;
-float ADVR_SPELL_COUNT=14; // spell IDs: 0 fireball, 1 lightning, 2 frostbolt
+float ADVR_SPELL_COUNT=15; // spell IDs: 0 fireball, 1 lightning, 2 frostbolt
 float parm40,parm41,parm42,parm43,parm44;
 .float advr_magic_version,advr_known,advr_mana_max,advr_tome_read;
 .float advr_favorites[8]; // X,Y,A,B,Up,Down,Left,Right; spell ID + 1 (zero unassigned)
+.float advr_tome_pick;
 .float advr_magic_buttons,advr_fav_button,advr_fav_time,advr_fav_spell,advr_fav_done;
 .entity advr_fav_book;
 .float advr_magic_damage,advr_tome_flags;
@@ -436,7 +478,7 @@ void() ADVR_TestEnchant;
 
 .entity advr_enchant_fx;
 .float advr_enchant_spark;
-float parm45,parm46,parm47,parm48,parm49,parm50,parm51,parm52;
+float parm45,parm46,parm47,parm48,parm49,parm50,parm51,parm52,parm53;
 float(entity r) ADVR_EnchantPack;
 void(entity r,float packed) ADVR_EnchantRestore;
 void(entity fire) ADVR_FireOut;
@@ -568,3 +610,17 @@ void() ADVR_TestPouchSelection;
 
 .float advr_pouch_preview_key,advr_pouch_preview0,advr_pouch_preview1,advr_pouch_preview2;
 void() ADVR_PouchPreview;
+
+.float advr_reload_spell_until;
+.entity advr_reload_ghost,advr_ghost_weapon,advr_ghost_ammo;
+.float advr_ghost_phase,advr_ghost_time,advr_ghost_hand;
+void() ADVR_ReloadAssistFrame;
+void() ADVR_ReloadAssistRefund;
+
+
+.entity advr_eject_player;
+.float advr_eject_uid,advr_eject_until;
+
+// Judicator channel payment happens only after native damage protections.
+float(entity target,entity inflictor,entity attacker,float damage) ADVR_JudicatorHit;
+float advr_judicator_push;

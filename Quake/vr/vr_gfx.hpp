@@ -47,6 +47,7 @@ enum class Shade
                    // them, scanlines, a flicker and glitches (params: time, effect strength, glitch 0..1;
                    // State::screen as Screen's; mipmaps); with params.w 1 the beam of light up to it, the vertex
                    // colour fading across (uv.x -1..1) and up (uv.y 0..1), added.
+    Ink,           // antialiased monochrome font coverage on physical pages
 };
 
 enum class Blend

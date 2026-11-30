@@ -1103,7 +1103,7 @@ int rememberedUsed = 0;
 [[nodiscard]] bool sameSettings(const Settings& a, const Settings& b)
 {
     return a.palmLimit == b.palmLimit && a.palmTurnLimit == b.palmTurnLimit && a.overlap == b.overlap &&
-           a.thenar == b.thenar && a.thumbTop == b.thumbTop && a.thumbOutside == b.thumbOutside && a.thumbSink == b.thumbSink && a.thumbWide == b.thumbWide && a.fixedPalm == b.fixedPalm &&
+           a.thenar == b.thenar && a.widowWoodGrip == b.widowWoodGrip && a.thumbTop == b.thumbTop && a.thumbOutside == b.thumbOutside && a.thumbSink == b.thumbSink && a.thumbWide == b.thumbWide && a.fixedPalm == b.fixedPalm &&
            a.palmMove == b.palmMove &&
            a.palmTurnMove == b.palmTurnMove && a.searchPlace == b.searchPlace;
 }
@@ -1476,6 +1476,39 @@ void solve(const handrig::Pose& start, const Shape& shape, const glm::mat4& shap
     }
     target.place(out.palmTurn, out.palm);
 
+    Target woodTarget = target;
+    if(settings.widowWoodGrip)
+    {
+        // Closed approximation of the wooden handle in model units. The metal
+        // loop is absent here but remains in the target for the index and thumb.
+        static Shape wood = [] {
+            const glm::vec3 corners[]{
+                {-2.97f,-.56f,-3.48f}, {-1.19f,-.56f,-3.48f},
+                {-1.19f,.47f,-3.48f}, {-2.97f,.47f,-3.48f},
+                {-4.12f,-.56f,-6.56f}, {-2.34f,-.56f,-6.56f},
+                {-2.34f,.47f,-6.56f}, {-4.12f,.47f,-6.56f}
+            };
+            constexpr int faces[][4]{
+                {0,1,2,3}, {7,6,5,4}, {0,4,5,1},
+                {1,5,6,2}, {2,6,7,3}, {3,7,4,0}
+            };
+            za::Vector<Triangle> triangles;
+            for(const auto& q : faces)
+            {
+                triangles.pushBack({{corners[q[0]],corners[q[1]],corners[q[2]]}});
+                triangles.pushBack({{corners[q[0]],corners[q[2]],corners[q[3]]}});
+            }
+            Shape result;
+            makeShape(triangles, result);
+            return result;
+        }();
+        if(wood.space->cell <= 0.f || cell < wood.space->cell * .7f || cell > wood.space->cell * 1.4f)
+        {
+            wood.space->buildGrid(cell);
+        }
+        woodTarget.space = wood.space.get();
+    }
+
     // The fingers: the thumb at each turn tried, and the four fingers, each closed on the game's threads (each turn
     // with its own pose), then the thumb's turn chosen.
     const ThumbStyle style = thumbStyleOf(settings);
@@ -1516,7 +1549,8 @@ void solve(const handrig::Pose& start, const Shape& shape, const glm::mat4& shap
             else
             {
                 const int f = job - thumbTurnCount + handrig::Index;
-                const Context ctx{&target, &pose, settings.overlap, &jobProbes[j]};
+                const Target& surface = settings.widowWoodGrip && f >= handrig::Middle ? woodTarget : target;
+                const Context ctx{&surface, &pose, settings.overlap, &jobProbes[j]};
                 solveFinger(ctx, f, true, previous ? &previous->finger[f] : nullptr, out.finger[f]);
             }
         }

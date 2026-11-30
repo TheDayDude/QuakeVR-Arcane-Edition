@@ -234,7 +234,13 @@ void playerFired(int hand)
         forget(hand);
         h.slot = slot;
     }
-    const bool recoil = vr_weapon_recoil.value != 0.f && weapons::value(slot, Key::Recoil) != 0.f;
+    // The AD nailguns fire continuously: keep their grip steady instead of
+    // repeatedly kicking the drawn hand. Flashes and firing events still run.
+    const qmodel_t* firedModel = weapons::heldModel(hand);
+    const bool steadyNailgun = firedModel &&
+        (!strcmp(firedModel->name, "progs/advr_base_nail.mdl") ||
+            !strcmp(firedModel->name, "progs/advr_base_nail2.mdl"));
+    const bool recoil = !steadyNailgun && vr_weapon_recoil.value != 0.f && weapons::value(slot, Key::Recoil) != 0.f;
     if(recoil)
     {
         Kick& k = h.kicks[h.nextKick];

@@ -1546,5 +1546,145 @@
         "support_maps": []
       }
     ]
+  },
+  {
+    "model": "advr_flail.mdl",
+    "model_source": "advr/progs/advr_flail.mdl",
+    "skins": [
+      {
+        "texture": "advr_flail.mdl_0.png",
+        "size": [
+          640,
+          640
+        ],
+        "source": "8x bicubic placeholder upscale of original embedded skin; UV layout and original colors preserved",
+        "sha256": "5dd8f73c666a5bd7258050dad6018cbcbe29ad9a91f6ecc4f8ef22f79167327e",
+        "support_maps": []
+      }
+    ]
+  },
+  {
+    "model": "advr_flail_head.mdl",
+    "model_source": "advr/progs/advr_flail_head.mdl",
+    "skins": [
+      {
+        "texture": "advr_flail_head.mdl_0.png",
+        "size": [
+          640,
+          640
+        ],
+        "source": "8x bicubic placeholder upscale of original embedded skin; UV layout and original colors preserved",
+        "sha256": "5dd8f73c666a5bd7258050dad6018cbcbe29ad9a91f6ecc4f8ef22f79167327e",
+        "support_maps": []
+      }
+    ]
+  },
+  {
+    "model": "advr_flail_world.mdl",
+    "model_source": "advr/progs/advr_flail_world.mdl",
+    "skins": [
+      {
+        "texture": "advr_flail_world.mdl_0.png",
+        "size": [
+          640,
+          640
+        ],
+        "source": "8x bicubic placeholder upscale of original embedded skin; UV layout and original colors preserved",
+        "sha256": "5dd8f73c666a5bd7258050dad6018cbcbe29ad9a91f6ecc4f8ef22f79167327e",
+        "support_maps": []
+      }
+    ]
+  },
+  {
+    "model": "advr_mace.mdl",
+    "model_source": "advr/progs/advr_mace.mdl",
+    "skins": [
+      {
+        "texture": "advr_mace.mdl_0.png",
+        "size": [
+          1024,
+          512
+        ],
+        "source": "8x bicubic placeholder upscale of original embedded skin; UV layout and original colors preserved",
+        "sha256": "442f44b40bf8e799aa4e8f762aaafd4baa470b4aa266dc6ed7b7f42ed2a6ef1a",
+        "support_maps": []
+      },
+      {
+        "texture": "advr_mace.mdl_1.png",
+        "size": [
+          1024,
+          512
+        ],
+        "source": "8x bicubic placeholder upscale of original embedded skin; UV layout and original colors preserved",
+        "sha256": "29d37d1dd888deab63e0599f4be16ba9b02638403e3fb352101edda6449b500f",
+        "support_maps": []
+      },
+      {
+        "texture": "advr_mace.mdl_2.png",
+        "size": [
+          1024,
+          512
+        ],
+        "source": "8x bicubic placeholder upscale of original embedded skin; UV layout and original colors preserved",
+        "sha256": "8b5e0563592078f436c34388f6133f71c87eec771386bddbefb97ff5e8332e3c",
+        "support_maps": []
+      }
+    ]
+  },
+  {
+    "model": "advr_judicator.mdl",
+    "model_source": "advr/progs/advr_judicator.mdl",
+    "skins": [
+      {
+        "texture": "advr_judicator.mdl_0.png",
+        "size": [
+          480,
+          1344
+        ],
+        "source": "Sword-only UV crop at 8x native scale",
+        "sha256": "a4f950df25d4dc5659d0f5b08d92bc02005e54e2749a0f70b35311b0a48a1251",
+        "support_maps": [
+          "advr_judicator.mdl_0_norm.png"
+        ]
+      },
+      {
+        "texture": "advr_judicator.mdl_1.png",
+        "size": [
+          480,
+          1344
+        ],
+        "source": "Sword-only UV crop at 8x native scale",
+        "sha256": "aa3b7d0a886d6c9acb22a860d798a0950c55b85e07ee3e3f92ce58fd9ff7516a",
+        "support_maps": []
+      },
+      {
+        "texture": "advr_judicator.mdl_2.png",
+        "size": [
+          480,
+          1344
+        ],
+        "source": "Sword-only UV crop at 8x native scale",
+        "sha256": "aa3b7d0a886d6c9acb22a860d798a0950c55b85e07ee3e3f92ce58fd9ff7516a",
+        "support_maps": []
+      }
+    ]
+  },
+  {
+    "model": "advr_flamethrower.mdl",
+    "model_source": "advr/progs/advr_flamethrower.mdl",
+    "skins": [
+      {
+        "texture": "advr_flamethrower.mdl_0.png",
+        "size": [
+          512,
+          1024
+        ],
+        "source": "UV-aligned texture rebuild with sharpened edges and new material detail",
+        "sha256": "ff4af6079b2ebb6e477582bec4e5c7964b65e7b8e3e40e2908dfddc68a8122e1",
+        "support_maps": [
+          "advr_flamethrower.mdl_0_norm.png"
+        ]
+      }
+    ]
   }
 ]

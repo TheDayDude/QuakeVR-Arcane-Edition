@@ -113,7 +113,7 @@ void(entity targ, entity inflictor, entity attacker, float damage, float checkar
 {
 	local vector dir;
 	local entity oldself;
-	local float save, take, flinch, noarmordmg,headkind,stagger,skipshield;
+	local float save, take, flinch, noarmordmg,headkind,stagger,skipshield,judicator;
     skipshield=advr_shield_skip==targ;advr_shield_skip=world;
     local vector headat,headvel;
     if(checkarmor==DAMARMOR && advr_hit_ent==targ && advr_hit_by==attacker) {
@@ -317,10 +317,14 @@ void(entity targ, entity inflictor, entity attacker, float damage, float checkar
     ADVR_FireHit(targ,inflictor,attacker,take,checkarmor);
     if(take>0 && inflictor.advr_acidbolt)ADVR_AcidApply(targ,attacker,max(1,inflictor.advr_magic_damage));
     if(take>0 && inflictor.advr_frostbolt)ADVR_FrostHit(targ);
+    judicator=ADVR_JudicatorHit(targ,inflictor,attacker,take);
+    take=take+judicator;
     take=ADVR_EnchantDamage(targ,inflictor,attacker,take);
     stagger=advr_enchant_stagger;advr_enchant_stagger=0;
 	targ.health = targ.health - take;
+    advr_judicator_push=(judicator>0);
     ADVR_HitPush(targ,inflictor,attacker,take);
+    advr_judicator_push=0;
 	
 	//----------------------------------------------------------------------
 	// Changed the turret code to allow for monster % HP triggers

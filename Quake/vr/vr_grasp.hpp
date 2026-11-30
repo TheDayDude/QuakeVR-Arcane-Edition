@@ -101,6 +101,7 @@ struct Settings
     float palmTurnLimit{0.f}; // degrees it may turn to face the surface in front of it
     float overlap{0.f};       // hand units the hand may sink into what it holds (snug, no gap)
     bool thenar{false};       // the ball of the thumb meets it too (a thing held against the palm; not a weapon's grip)
+    bool widowWoodGrip{false}; // lower three fingers fit only the Widowmaker wood
     bool thumbTop{false};     // the thumb along the top of what it holds, not wrapped round it
     bool thumbOutside{false}; // the thumb round the outside of what the palm holds (In the Palm), never tucked under it
     float thumbSink{0.f};     // with it: hand units more the thumb may sink into it (its base, on the thing the palm holds)

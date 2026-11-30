@@ -357,6 +357,7 @@ void GL_PostProcess (void)
 		GL_Uniform4fFunc (0, gamma, contrast, 1.f/r_refdef.scale, dither);
 	GL_Uniform1fFunc (1, VR_PostProcessBloom ()); // QVR: an eye's glow (vr_bloom.cpp)
 	VR_PostProcessWater (); // QVR: an eye's underwater wobble (vr/vr_water.cpp)
+	VR_PostProcessDarksight ();
 	if (variant == 0)
 		VR_PostProcessTone (); // QVR: an eye's tone curve, grade and dither (vr/vr_tonemap.cpp)
 

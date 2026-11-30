@@ -261,6 +261,36 @@ extern "C" void VR_AliasInstance(const entity_t* e, const float matrix[16], cons
     const bool runeRock=e->model && (!strcmp(e->model->name,"progs/proj_golemrock1.mdl") || !strcmp(e->model->name,"progs/proj_golemrock2.mdl"));
     for(int i=0;i<3;i++)out->enchant[i]=standard && !runeRock ? enchant[i] : 0.f;
     out->enchant[3]=0.f;
+    ZA_MEMSET(out->ammoenchant,0,sizeof(out->ammoenchant));
+    ZA_MEMSET(out->ammomask,0,sizeof(out->ammomask));
+    // These models collapse only the magazine between their loaded/empty poses.
+    // Comparing reference poses isolates the magazine without tinting the receiver.
+    if(standard && enchantedView && enchantedView->ammoEnchant && e->model) {
+        const char* name=e->model->name;int empty=-1;
+        if(!strcmp(name,"progs/advr_base_nail.mdl") || !strcmp(name,"progs/advr_base_nail2.mdl") ||
+           !strcmp(name,"progs/advr_base_light.mdl"))empty=16;
+        else if(!strcmp(name,"progs/advr_plasma.mdl"))empty=1;
+        const bool missing=empty==16 ? (e->frame%32)>=16 : empty==1 ? (e->frame%2)==1 : true;
+        if(!missing && empty<hdr->numframes && hdr->poseverttype==aliashdr_t::PV_QUAKE1) {
+            const auto color=emissive::enchantColor(enchantedView->ammoEnchant);
+            for(int i=0;i<3;++i)out->ammoenchant[i]=color[i];
+            const auto* vertices=reinterpret_cast<const trivertx_t*>(reinterpret_cast<const byte*>(hdr)+hdr->vertexes);
+            const auto* unloaded=vertices+hdr->frames[empty].firstpose*hdr->numverts;
+            ankerl::unordered_dense::map<int,int> counts;
+            int best=0,bestCount=0;
+            for(int v=0;v<hdr->numverts;++v) {
+                const auto* a=vertices[v].v;const auto* b=unloaded[v].v;
+                const int dx=int(a[0])-b[0],dy=int(a[1])-b[1],dz=int(a[2])-b[2];
+                if(dx*dx+dy*dy+dz*dz<=4)continue; // ignore re-quantization of the receiver
+                const int key=b[0]|(b[1]<<8)|(b[2]<<16);const int n=++counts[key];
+                if(n>bestCount){best=key;bestCount=n;}
+            }
+            if(bestCount>=3) {
+                for(int i=0;i<3;++i)out->ammomask[i]=static_cast<float>((best>>(8*i))&255);
+                out->ammomask[3]=static_cast<float>(hdr->frames[empty].firstpose*hdr->numverts_vbo);
+            }
+        }
+    }
     const char* earthModel=e->model ? e->model->name : "";
     const bool earthBody=!strncmp(earthModel,"progs/vrbody",12) || !strcmp(earthModel,"progs/vrtorso.mdl") ||
         !strncmp(earthModel,"progs/hand",10) || !strncmp(earthModel,"progs/finger_",13);
@@ -458,3 +488,4 @@ extern "C" void VR_AliasLightModifier(const entity_t* e, float lightcolor[3])
 
 
 }
+

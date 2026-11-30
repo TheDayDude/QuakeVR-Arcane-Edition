@@ -189,3 +189,8 @@ bool ragdollDecap(edict_t* ent, const glm::vec3& blade, float settle = 1.f);
 [[nodiscard]] int ragdollHeadAt(int num, const glm::vec3& at, float neck = 0.f);
 
 } // namespace qvr::box3d
+
+namespace qvr::box3d {
+bool flailHead(int client,int hand,glm::vec3& pos,glm::quat& rot,glm::vec3& anchor);
+bool flailHeadAt(int client,int hand,double time,glm::vec3& off,glm::quat& rot);
+}

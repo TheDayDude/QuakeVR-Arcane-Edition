@@ -78,22 +78,27 @@ void(entity r) ADVR_InitClip = {
     r.advr_clip_ready=1;
     r.wi_clip=min(ADVR_RecordCapacity(r),max(0,ADVR_Ammo(r.advr_weapon)-ADVR_Loaded(r.advr_weapon)-ADVR_AmmoReserved(r)));
 };
+// Loaded ammo includes the chamber. The Widowmaker reserves one three-shell volley.
+float(entity r) ADVR_ChamberCapacity = {return 1+2*(r.advr_kind==ADVR_WIDOWMAKER);};
 void(entity r) ADVR_ClampClip = {
+    local float capacity;
     if(!r)return;
     if(r.advr_kind==ADVR_CROSSBOW){
         // Preserve ammunition from saves made with the old 12-shot magazine.
         if(r.wi_clip>1)self.advr_bolts=self.advr_bolts+r.wi_clip-1;
         r.wi_clip=bound(0,r.wi_clip,1);return;
     }
-    if(r.advr_kind==ADVR_SAW){r.wi_clip=bound(0,r.wi_clip,ADVR_RecordCapacity(r));return;}
+    if(r.advr_kind==ADVR_SAW || r.advr_kind==ADVR_FLAMETHROWER){r.wi_clip=bound(0,r.wi_clip,ADVR_RecordCapacity(r));return;}
     ADVR_InitClip(r);
-    r.wi_clip=bound(0,r.wi_clip,ADVR_RecordCapacity(r));
+    capacity=ADVR_RecordCapacity(r);
+    if(ADVR_ManualMagazine(r))capacity=capacity+ADVR_ChamberCapacity(r);
+    r.wi_clip=bound(0,r.wi_clip,capacity);
     r.wi_clip=min(r.wi_clip,max(0,ADVR_Ammo(r.advr_weapon)-(ADVR_Loaded(r.advr_weapon)-r.wi_clip)));
 };
 void(float h) ADVR_Reload = {
     local entity r;local float n;
     if(cvar("vr_reload_mode")==3)return;
-    r=ADVR_Hand(h);if(r.advr_kind==ADVR_SAW)return;
+    r=ADVR_Hand(h);if(r.advr_kind==ADVR_SAW || r.advr_kind==ADVR_FLAMETHROWER)return;
     if(!r || (!cvar("vr_reload_mode") && r.advr_kind!=ADVR_CROSSBOW) || time<r.advr_reload_until)return;
     ADVR_InitClip(r);
     if(r.advr_kind==ADVR_CROSSBOW){
@@ -115,7 +120,7 @@ void(float h) ADVR_Unload = {
     if(self.advr_charge_record[1-h] || self.advr_charge_guard[1-h]==ADVR_Hand(h))return;
     if(cvar("vr_reload_mode")==3)return; // Manual reload uses B/Y only; touching the red button does nothing.
     r=ADVR_Hand(h);
-    if(!r || r.advr_kind==ADVR_SAW || ADVR_RecordCapacity(r)<=0)return;
+    if(!r || r.advr_kind==ADVR_SAW || r.advr_kind==ADVR_FLAMETHROWER || ADVR_RecordCapacity(r)<=0)return;
     ADVR_ClampClip(r);n=r.wi_clip;if(n<=0)return;
     ADVR_AmmoUnload(r);
     dprint("ADVR unload hand ");dprint(ftos(h));dprint(" rounds ");dprint(ftos(n));dprint("\n");
@@ -134,6 +139,13 @@ void(float h) ADVR_ReloadFrame = {
 };
 entity(float h) ADVR_Hand = { if (h) return self.advr_main; return self.advr_off; };
 void(float h, entity r) ADVR_SetHand = {
+    local entity previous;
+    previous=ADVR_Hand(h);
+    if(previous!=r && previous.advr_kind==ADVR_SAW)ADVR_SawStopAudio(h);
+    if(previous!=r && r.advr_kind==ADVR_SAW){
+        r.advr_saw_flags=0;r.advr_saw_pulls=0;r.advr_frame=0;
+        r.advr_saw_cut_until=0;r.advr_saw_buzz_next=0;
+    }
     if(r && r.advr_kind==ADVR_HAMMER){r.advr_hammer_time=0;r.advr_hammer_armed=0;}
     if(r.advr_nether_until){r.advr_nether_ready=1;r.advr_nether_swing='0 0 0';}
     if (h) self.advr_main = r; else self.advr_off = r;
@@ -159,7 +171,7 @@ float(entity r) ADVR_IntegratedBolt = {
 float(entity r) ADVR_PumpPull = {
     local float remaining,duration;
     if(!r)return 0;
-    if((r.advr_weapon!=IT_SHOTGUN && !ADVR_IntegratedBolt(r)) || r.advr_needs_charge)return r.advr_charge_pull;
+    if((r.advr_weapon!=IT_SHOTGUN && !ADVR_IntegratedBolt(r)) || r.advr_charge_pull>0 || r.advr_needs_charge)return r.advr_charge_pull;
     duration=.30;if(ADVR_IntegratedBolt(r))duration=.09;
     remaining=bound(0,(r.advr_pump_until-time)/duration,1);
     return 1-fabs(2*remaining-1);
@@ -168,13 +180,15 @@ void() ADVR_Sync = {
     local float i;
     ADVR_PouchPreview();
     self.weaponflags=32*self.advr_main.advr_ssg_open+128*self.advr_main.advr_mag_absent+256*self.advr_main.advr_needs_charge+512*floor(ADVR_PumpPull(self.advr_main)*15);self.weaponflags2=32*self.advr_off.advr_ssg_open+128*self.advr_off.advr_mag_absent+256*self.advr_off.advr_needs_charge+512*floor(ADVR_PumpPull(self.advr_off)*15);
-    self.advr_reload_hands=(self.advr_round[0]!=world || (self.advr_charge_record[0]!=world && self.advr_charge_record[0].advr_weapon!=IT_SHOTGUN))+2*(self.advr_round[1]!=world || (self.advr_charge_record[1]!=world && self.advr_charge_record[1].advr_weapon!=IT_SHOTGUN));
+    self.advr_reload_hands=(self.advr_sight_hand[0]!=world || self.advr_round[0]!=world || (self.advr_charge_record[0]!=world && self.advr_charge_record[0].advr_weapon!=IT_SHOTGUN))+2*(self.advr_sight_hand[1]!=world || self.advr_round[1]!=world || (self.advr_charge_record[1]!=world && self.advr_charge_record[1].advr_weapon!=IT_SHOTGUN));
     ADVR_MagicInit(self);
     self.advr_tome_flags=(self.advr_off.advr_kind==ADVR_DEBUGTOME)+2*(self.advr_main.advr_kind==ADVR_DEBUGTOME);
     ADVR_ClampClip(self.advr_main);ADVR_ClampClip(self.advr_off);
     for(i=0;i<6;i=i+1)ADVR_ClampClip(self.advr_holster[i]);
     if(ADVR_IsTome(self.advr_main))self.weaponframe=self.advr_spell;
     if(ADVR_IsTome(self.advr_off))self.weaponframe2=self.advr_spell;
+    if(self.advr_main.advr_kind==ADVR_SAW)self.weaponflags=self.weaponflags | self.advr_main.advr_saw_flags;
+    if(self.advr_off.advr_kind==ADVR_SAW)self.weaponflags2=self.weaponflags2 | self.advr_off.advr_saw_flags;
     if(self.advr_main.advr_kind==ADVR_CROSSBOW && self.advr_main.advr_animtime<=time)self.advr_main.advr_frame=4*(self.advr_main.wi_clip>0);
     if(self.advr_off.advr_kind==ADVR_CROSSBOW && self.advr_off.advr_animtime<=time)self.advr_off.advr_frame=4*(self.advr_off.wi_clip>0);
     self.weaponclipsize=ADVR_RecordCapacity(self.advr_main);
@@ -196,8 +210,8 @@ void() ADVR_Sync = {
     if(cvar("vr_reload_mode"))self.ammocounter=max(0,self.currentammo-ADVR_Loaded(self.weapon));
     self.currentammo2 = ADVR_AmmoType(self.weapon2); self.ammocounter2 = ADVR_Ammo(self.weapon2);
     if(cvar("vr_reload_mode"))self.ammocounter2=max(0,self.ammocounter2-ADVR_Loaded(self.weapon2));
-    if(self.advr_main.advr_kind==ADVR_SAW)self.ammocounter=self.advr_main.wi_clip;
-    if(self.advr_off.advr_kind==ADVR_SAW)self.ammocounter2=self.advr_off.wi_clip;
+    if(self.advr_main.advr_kind==ADVR_SAW || self.advr_main.advr_kind==ADVR_FLAMETHROWER)self.ammocounter=self.advr_main.wi_clip;
+    if(self.advr_off.advr_kind==ADVR_SAW || self.advr_off.advr_kind==ADVR_FLAMETHROWER)self.ammocounter2=self.advr_off.wi_clip;
     if(ADVR_IsTome(self.advr_main))self.ammocounter=self.mana;
     if(ADVR_IsTome(self.advr_off))self.ammocounter2=self.mana;
     if(ADVR_IsTome(self.advr_main))self.weaponframe=self.advr_spell;
@@ -208,17 +222,17 @@ void() ADVR_Sync = {
     self.holsterweaponinst2 = self.advr_holster[2]; self.holsterweaponinst3 = self.advr_holster[3];
     self.holsterweaponinst4 = self.advr_holster[4]; self.holsterweaponinst5 = self.advr_holster[5];
     self.holsterweaponflags0=32*self.advr_holster[0].advr_ssg_open+128*self.advr_holster[0].advr_mag_absent;
-    self.holsterweapon0 = self.advr_holster[0].advr_weapon; self.holsterweaponmodel0 = ADVR_RecordModel(self.advr_holster[0]);
+    self.holsterweapon0 = self.advr_holster[0].advr_weapon; self.holsterweaponmodel0 = ADVR_RecordModel(self.advr_holster[0]);if(self.advr_holster[0].advr_kind==ADVR_FLAIL)self.holsterweaponmodel0="progs/advr_flail_world.mdl";
     self.holsterweaponflags1=32*self.advr_holster[1].advr_ssg_open+128*self.advr_holster[1].advr_mag_absent;
-    self.holsterweapon1 = self.advr_holster[1].advr_weapon; self.holsterweaponmodel1 = ADVR_RecordModel(self.advr_holster[1]);
+    self.holsterweapon1 = self.advr_holster[1].advr_weapon; self.holsterweaponmodel1 = ADVR_RecordModel(self.advr_holster[1]);if(self.advr_holster[1].advr_kind==ADVR_FLAIL)self.holsterweaponmodel1="progs/advr_flail_world.mdl";
     self.holsterweaponflags2=32*self.advr_holster[2].advr_ssg_open+128*self.advr_holster[2].advr_mag_absent;
-    self.holsterweapon2 = self.advr_holster[2].advr_weapon; self.holsterweaponmodel2 = ADVR_RecordModel(self.advr_holster[2]);
+    self.holsterweapon2 = self.advr_holster[2].advr_weapon; self.holsterweaponmodel2 = ADVR_RecordModel(self.advr_holster[2]);if(self.advr_holster[2].advr_kind==ADVR_FLAIL)self.holsterweaponmodel2="progs/advr_flail_world.mdl";
     self.holsterweaponflags3=32*self.advr_holster[3].advr_ssg_open+128*self.advr_holster[3].advr_mag_absent;
-    self.holsterweapon3 = self.advr_holster[3].advr_weapon; self.holsterweaponmodel3 = ADVR_RecordModel(self.advr_holster[3]);
+    self.holsterweapon3 = self.advr_holster[3].advr_weapon; self.holsterweaponmodel3 = ADVR_RecordModel(self.advr_holster[3]);if(self.advr_holster[3].advr_kind==ADVR_FLAIL)self.holsterweaponmodel3="progs/advr_flail_world.mdl";
     self.holsterweaponflags4=32*self.advr_holster[4].advr_ssg_open+128*self.advr_holster[4].advr_mag_absent;
-    self.holsterweapon4 = self.advr_holster[4].advr_weapon; self.holsterweaponmodel4 = ADVR_RecordModel(self.advr_holster[4]);
+    self.holsterweapon4 = self.advr_holster[4].advr_weapon; self.holsterweaponmodel4 = ADVR_RecordModel(self.advr_holster[4]);if(self.advr_holster[4].advr_kind==ADVR_FLAIL)self.holsterweaponmodel4="progs/advr_flail_world.mdl";
     self.holsterweaponflags5=32*self.advr_holster[5].advr_ssg_open+128*self.advr_holster[5].advr_mag_absent;
-    self.holsterweapon5 = self.advr_holster[5].advr_weapon; self.holsterweaponmodel5 = ADVR_RecordModel(self.advr_holster[5]);
+    self.holsterweapon5 = self.advr_holster[5].advr_weapon; self.holsterweaponmodel5 = ADVR_RecordModel(self.advr_holster[5]);if(self.advr_holster[5].advr_kind==ADVR_FLAIL)self.holsterweaponmodel5="progs/advr_flail_world.mdl";
 };
 void(float w) ADVR_Select = {
     local float i;
@@ -253,7 +267,7 @@ void(float h) ADVR_Drop = {
     p.advr_moditems = self.moditems-(self.moditems & (IT_UPGRADE_LG|IT_UPGRADE_SSG|IT_UPGRADE_AXE));if(r.advr_kind)p.advr_moditems=0; p.advr_cooldown = time + 0.4;
     p.movetype = MOVETYPE_BOUNCE; p.solid = SOLID_BBOX; p.touch = ADVR_PropTouch;
     // Use the held mesh: the engine applies its calibrated transform to world entities too.
-    setmodel(p,ADVR_RecordModel(r)); if(!r.advr_kind && (r.advr_weapon==IT_NAILGUN || r.advr_weapon==IT_SUPER_NAILGUN || r.advr_weapon==IT_LIGHTNING))p.frame=16*r.advr_mag_absent; if(r.advr_kind==ADVR_PLASMA)p.frame=r.advr_mag_absent; if(r.advr_kind==ADVR_CROSSBOW)p.frame=4*(r.wi_clip>0); setsize(p,'-4 -4 -4','4 4 4'); setorigin(p,pos);
+    setmodel(p,ADVR_RecordModel(r));if(r.advr_kind==ADVR_FLAIL)setmodel(p,"progs/advr_flail_world.mdl"); if(!r.advr_kind && (r.advr_weapon==IT_NAILGUN || r.advr_weapon==IT_SUPER_NAILGUN || r.advr_weapon==IT_LIGHTNING))p.frame=16*r.advr_mag_absent; if(r.advr_kind==ADVR_PLASMA)p.frame=r.advr_mag_absent; if(r.advr_kind==ADVR_CROSSBOW)p.frame=4*(r.wi_clip>0); setsize(p,'-4 -4 -4','4 4 4'); setorigin(p,pos);
     p.angles = ADVR_Angles(h);
     if (h) { vel = self.handthrowvel; p.avelocity = self.handavel; }
     else { vel = self.offhandthrowvel; p.avelocity = self.offhandavel; }
@@ -261,6 +275,7 @@ void(float h) ADVR_Drop = {
     p.velocity = vel * (26.246719 * max(0.01,cvar("vr_world_scale")));
     p.vr_rigid = 1; p.vr_spin = p.avelocity;
     p.avelocity = p.avelocity * 57.29578; p.gravity = 1;
+    ADVR_SightDropGun(r,p);
     ADVR_ThrowSetup(h,p);
     ADVR_SetHand(h,world);
     ADVR_SetAmmo(r.advr_weapon,max(0,ADVR_Ammo(r.advr_weapon)-r.wi_clip));
@@ -369,7 +384,7 @@ float(float h) ADVR_HolsterHaptic = {
     return 1;
 };
 float(float h) ADVR_HandBusy = {
-    if(self.advr_charge_record[h] || self.advr_round[h] || self.advr_round_guard[h]>time)return 1;
+    if(self.advr_sight_hand[h] || self.advr_sight_pull[h] || self.advr_charge_record[h] || self.advr_mag_pull_record[h] || self.advr_round[h] || self.advr_round_guard[h]>time)return 1;
     if(h)return (self.vrbits0 & 262144)!=0;
     return (self.vrbits0 & 131072)!=0;
 };
@@ -388,7 +403,7 @@ void(float h) ADVR_GripFrame = {
             // The sword's lower hilt is inside the generic hand-switch radius.
             // Prefer supporting it even before the client grip blend catches up.
             tmp=ADVR_Hand(1-h);
-            if(!r && (tmp.advr_kind==ADVR_SWORD || tmp.advr_kind==ADVR_HELLSWORD || tmp.advr_kind==ADVR_HAMMER))return;
+            if(!r && (tmp.advr_kind==ADVR_SWORD || tmp.advr_kind==ADVR_HELLSWORD || tmp.advr_kind==ADVR_JUDICATOR || tmp.advr_kind==ADVR_HAMMER))return;
             tmp=ADVR_Hand(1-h);ADVR_SetHand(1-h,r);ADVR_SetHand(h,tmp);return;
         }
         if(slot>=0) { tmp=self.advr_holster[slot];self.advr_holster[slot]=r;ADVR_SetHand(h,tmp);if(r || tmp)sound(self,CHAN_AUTO,"reload1.wav",0.3,ATTN_NORM); }
@@ -418,23 +433,23 @@ void(float h) ADVR_Fire = {
     local float saved_weapon,ammo,button,attack,saved_frame,nexttime,didrun;
     local string mdl;
     local void() thinkfn;
-    r=ADVR_Hand(h); if(!r)return;
+    r=ADVR_Hand(h); if(!r || r.advr_reload_ghost)return;
     if(h) button=self.button0;else button=self.button3;
     if(!button)self.advr_fg_rearm[h]=0;
     if(self.advr_fg_rearm[h])button=0;
     // Rate limit dry clicks independently for each weapon, including held triggers.
+    if(r.advr_kind==ADVR_FLAMETHROWER){ADVR_FlamethrowerFire(h,button);return;}
     if(button && ADVR_ManualType(r) && r.advr_kind!=ADVR_SAW && time>=r.advr_reload_until && time>=r.advr_cooldown && time>=r.advr_dry_next){
         if((cvar("vr_reload_mode")!=0 && r.wi_clip<1+2*(r.advr_kind==ADVR_WIDOWMAKER)) || (r.advr_kind!=ADVR_CROSSBOW && ADVR_Ammo(r.advr_weapon)<=0)){
             sound(self,CHAN_AUTO,"gunclick.wav",0.6,ATTN_NORM);r.advr_dry_next=time+0.5;
         }
     }
-    if(cvar("vr_reload_mode")==3 && (ADVR_ManualMagazine(r) || r.advr_weapon==IT_SHOTGUN) && (r.advr_needs_charge || r.advr_mag_absent)){
+    if(cvar("vr_reload_mode")==3 && (ADVR_ManualMagazine(r) || r.advr_weapon==IT_SHOTGUN) && (r.advr_needs_charge || self.advr_charge_record[1-h]==r)){
         if(button && time>=r.advr_dry_next){sound(self,CHAN_AUTO,"gunclick.wav",0.6,ATTN_NORM);r.advr_dry_next=time+0.5;}
         return;
     }
     if(r.advr_kind==ADVR_CROSSBOW){ADVR_CrossbowFire(h,button);return;}
-    if(r.advr_kind==ADVR_SAW && self.advr_fg_rearm[h])return;
-    if(r.advr_kind==ADVR_SAW){ADVR_SawFrame(h);return;}
+    if(r.advr_kind==ADVR_SAW){ADVR_SawFrame(h,button);return;}
     if(r.advr_weapon==IT_AXE && (r.advr_kind || !(self.moditems & IT_UPGRADE_GHOOK)))return;
     saved_moditems=self.moditems;
     if(r.advr_weapon==IT_LIGHTNING){
@@ -524,6 +539,7 @@ void(float h) ADVR_Melee = {
     if(ADVR_HandBusy(h) && self.advr_elder_until<=time)return;
     if(ADVR_IsTome(ADVR_Hand(h)))return;
     if(self.advr_magic_book && self.advr_magic_hand==h)return;
+    if(ADVR_Hand(h).advr_kind==ADVR_FLAIL)return; // only the physical head deals swing damage
     if(ADVR_Hand(h).advr_kind==ADVR_HAMMER){ADVR_HammerFrame(h);return;}
     makevectors(ADVR_Angles(h));w=ADVR_Hand(h).advr_weapon;start=pos-v_forward*5;
     if(ADVR_Hand(h).advr_kind)pos=ADVR_WeaponTip(h);
@@ -549,12 +565,12 @@ void(float h) ADVR_Melee = {
     }
     if(!victim.takedamage)return;
     damage=10;if(w==IT_AXE){damage=DAMAGE_PLAYAXE1;if(ADVR_Hand(h).advr_kind==ADVR_SHADOWAXE)damage=DAMAGE_PLAYAXE2;}
-    if(ADVR_Hand(h).advr_kind==ADVR_SWORD)damage=15;
-    if(ADVR_Hand(h).advr_kind==ADVR_HELLSWORD)damage=20;
+    if(ADVR_Hand(h).advr_kind==ADVR_SWORD || ADVR_Hand(h).advr_kind==ADVR_MACE)damage=15;
+    if(ADVR_Hand(h).advr_kind==ADVR_HELLSWORD || ADVR_Hand(h).advr_kind==ADVR_JUDICATOR)damage=20;
     if(ADVR_IsFury(ADVR_Hand(h)))damage=25;
     if(ADVR_Hand(h).advr_kind==ADVR_AXE)damage=DAMAGE_PLAYAXE1;
     if(ADVR_Hand(h).advr_kind==ADVR_CROSSBOW)damage=10;
-    if(ADVR_Hand(h).advr_kind==ADVR_SAW){if(ADVR_Hand(h).advr_frame)return;damage=max(0,cvar("vr_dmg_chainsaw_swing"));}
+    if(ADVR_Hand(h).advr_kind==ADVR_SAW){if(ADVR_Hand(h).advr_saw_flags & ADVR_SAW_CHAIN)return;damage=max(0,cvar("vr_dmg_chainsaw_swing"));}
     if(ADVR_Hand(h).advr_nether_until>time)damage=100*ADVR_MagicMultiplier();
     damage=damage*0.75*bound(0.5,speed/3,2);
     // Native quad already multiplies all attacks; don't multiply it twice.
@@ -580,9 +596,12 @@ void() ADVR_Frame = {
     ADVR_RuneFrame();
     if(ADVR_ElderFrame()){ADVR_ParryFrame();return;}
     if(self.health<=0)self.advr_earth_until=0;
-    ADVR_SawAudio(1);ADVR_SawAudio(0);
+    ADVR_FlamethrowerAudio(1);ADVR_FlamethrowerAudio(0);
     if(self.health<=0 || intermission_running || cinematic_running){ADVR_FuryClear();ADVR_MagicClear();ADVR_EnchantClear();}
-    if(self.health<=0 || intermission_running || cinematic_running){ADVR_ManualRefund();return;}
+    if(self.health<=0 || intermission_running || cinematic_running){
+        ADVR_SightRelease(0);ADVR_SightRelease(1);
+        ADVR_SawStopAudio(1);ADVR_SawStopAudio(0);ADVR_ManualRefund();return;
+    }
     self.ishuman=1;
     if(!self.advr_initialized) {
         self.advr_initialized=1;self.advr_main=ADVR_Record(self.weapon);
@@ -596,6 +615,7 @@ void() ADVR_Frame = {
     // 44 is the left-hand manual eject button; ManualFrame consumes it below.
     if(self.impulse && self.impulse!=44) {ImpulseCommands();desired=self.weapon;}
     if(desired!=self.advr_main.advr_weapon)ADVR_Select(desired);
+    ADVR_SightPose();
     ADVR_ManualFrame();
     if(self.impulse==44)self.impulse=0;
     ADVR_HolsterHaptic(1);ADVR_HolsterHaptic(0);
@@ -605,14 +625,17 @@ void() ADVR_Frame = {
     advr_attack_actor=self;advr_attack_record=self.advr_main;ADVR_Fire(1);
     advr_attack_record=world;advr_attack_actor=world;if(self.health<=0)return;
     advr_attack_actor=self;advr_attack_record=self.advr_off;ADVR_Fire(0);
+    self.advr_saw_cord_prev=self.sawcord;
     advr_attack_record=world;advr_attack_actor=world;if(self.health<=0)return;
-    ADVR_MagicFrame();ADVR_ProtectionFrame();ADVR_FuryFrame();ADVR_ParryFrame();
+    ADVR_MagicFrame();ADVR_ReloadAssistFrame();ADVR_ProtectionFrame();ADVR_FuryFrame();ADVR_ParryFrame();
     advr_attack_actor=self;advr_attack_record=self.advr_main;ADVR_Melee(1);
     advr_attack_record=self.advr_off;ADVR_Melee(0);advr_attack_record=world;advr_attack_actor=world;ADVR_Sync();
 };
 
 void() ADVR_Reset = {
     local float i;
+    ADVR_SightRelease(0);ADVR_SightRelease(1);
+    self.advr_flashlight_slide=0;
     ADVR_RuneClear();ADVR_ElderEnd();
     ADVR_ManualRefund();
     for(i=0;i<10;i=i+1)ADVR_PouchSet(i,"");
@@ -623,7 +646,7 @@ void() ADVR_Reset = {
     for(i=0;i<8;i=i+1)self.advr_favorites[i]=0;
     self.advr_fav_button=0;self.advr_fav_book=world;self.advr_magic_buttons=0;
     self.vr_flashlight_state=0;
-    ADVR_MagicClear();self.advr_earth_until=0;self.advr_earth_main_until=0;self.advr_earth_off_until=0;self.advr_protection_until=0;self.advr_protection_armor=0;self.advr_haste_until=0;self.advr_darksight_until=0;self.mana=0;self.advr_mana_seen=0;self.advr_spell=0;self.advr_magic_trigger=0;
+    ADVR_ReloadAssistRefund();self.advr_reload_spell_until=0;ADVR_MagicClear();self.advr_earth_until=0;self.advr_earth_main_until=0;self.advr_earth_off_until=0;self.advr_protection_until=0;self.advr_protection_armor=0;self.advr_haste_until=0;self.advr_darksight_until=0;self.mana=0;self.advr_mana_seen=0;self.advr_spell=0;self.advr_magic_trigger=0;
     ADVR_FuryClear();self.advr_fury_latched=0;self.advr_fury_cooldown=0;
     self.advr_fury_main=self.advr_fury_off=world;
     self.advr_initialized=0;self.advr_main=world;self.advr_off=world;self.advr_bolts=0;
@@ -639,13 +662,22 @@ void() ADVR_Reset = {
 };
 void() ADVR_SaveParms = {
     local float i;
-    ADVR_ManualRefund();
+    ADVR_ReloadAssistRefund();ADVR_ManualRefund();
     ADVR_AmmoSave();
     ADVR_MagicInit(self);parm40=self.advr_known;parm41=self.advr_mana_max;parm42=self.advr_magic_version;
     parm45=ADVR_EnchantPack(self.advr_main);parm46=ADVR_EnchantPack(self.advr_off);
     parm47=ADVR_EnchantPack(self.advr_holster[0]);parm48=ADVR_EnchantPack(self.advr_holster[1]);
     parm49=ADVR_EnchantPack(self.advr_holster[2]);parm50=ADVR_EnchantPack(self.advr_holster[3]);
     parm51=ADVR_EnchantPack(self.advr_holster[4]);parm52=ADVR_EnchantPack(self.advr_holster[5]);
+    parm54=ADVR_SightPack(self.advr_main,0);parm63=ADVR_SightPack(self.advr_main,2);parm71=ADVR_LauncherPack(self.advr_main);
+    parm55=ADVR_SightPack(self.advr_off,0);parm64=ADVR_SightPack(self.advr_off,2);parm72=ADVR_LauncherPack(self.advr_off);
+    parm56=ADVR_SightPack(self.advr_holster[0],0);parm65=ADVR_SightPack(self.advr_holster[0],2);parm73=ADVR_LauncherPack(self.advr_holster[0]);
+    parm57=ADVR_SightPack(self.advr_holster[1],0);parm66=ADVR_SightPack(self.advr_holster[1],2);parm74=ADVR_LauncherPack(self.advr_holster[1]);
+    parm58=ADVR_SightPack(self.advr_holster[2],0);parm67=ADVR_SightPack(self.advr_holster[2],2);parm75=ADVR_LauncherPack(self.advr_holster[2]);
+    parm59=ADVR_SightPack(self.advr_holster[3],0);parm68=ADVR_SightPack(self.advr_holster[3],2);parm76=ADVR_LauncherPack(self.advr_holster[3]);
+    parm60=ADVR_SightPack(self.advr_holster[4],0);parm69=ADVR_SightPack(self.advr_holster[4],2);parm77=ADVR_LauncherPack(self.advr_holster[4]);
+    parm61=ADVR_SightPack(self.advr_holster[5],0);parm70=ADVR_SightPack(self.advr_holster[5],2);parm78=ADVR_LauncherPack(self.advr_holster[5]);
+    parm62=self.advr_flashlight_slide;
     parm43=parm44=0;
     for(i=0;i<4;i=i+1){parm43=parm43+self.advr_favorites[i]*pow(16,i);parm44=parm44+self.advr_favorites[i+4]*pow(16,i);}
     parm17=self.advr_initialized;parm18=ADVR_PackRecord(self.advr_main);parm19=ADVR_PackRecord(self.advr_off);
@@ -660,12 +692,13 @@ void() ADVR_SaveParms = {
     parm31=self.advr_holster[3].wi_clip-1000*self.advr_holster[3].advr_mag_absent-2000*self.advr_holster[3].advr_needs_charge;
     parm32=self.advr_holster[4].wi_clip-1000*self.advr_holster[4].advr_mag_absent-2000*self.advr_holster[4].advr_needs_charge;
     parm33=self.advr_holster[5].wi_clip-1000*self.advr_holster[5].advr_mag_absent-2000*self.advr_holster[5].advr_needs_charge;
+parm53=bound(0,self.advr_reload_spell_until-time,90);
 parm34=1;parm35=self.advr_bolts;parm36=self.mana;parm37=self.advr_mana_seen;parm38=self.advr_spell;parm39=self.vr_flashlight_state;
 };
 entity(float w) ADVR_Restore = {
     local float kind,read;local entity r;
-    read=floor(w/1048576);
-    kind=mod(floor(w/65536),16);w=mod(w,65536);
+    read=mod(floor(w/1048576),2);
+    kind=mod(floor(w/65536),16)+floor(w/2097152)*16;w=mod(w,65536);
     if(!(self.items & w))return world;
     r=ADVR_Record(w);r.advr_kind=kind;r.advr_tome_read=read;return r;
 };
@@ -674,12 +707,22 @@ void() ADVR_LoadParms = {
     dprint("ADVR RESTORE ");dprint(ftos(parm17));dprint(" ");dprint(ftos(parm18));dprint(" ");dprint(ftos(parm19));dprint(" items ");dprint(ftos(self.items));dprint("\n");
     if(!parm17)return;
     self.advr_initialized=1;self.advr_bolts=max(0,parm35);self.mana=bound(0,parm36,9999);self.advr_mana_seen=parm37;self.advr_spell=bound(0,floor(parm38),ADVR_SPELL_COUNT-1);self.vr_flashlight_state=parm39;
+    self.advr_reload_spell_until=0;if(parm53>0)self.advr_reload_spell_until=time+bound(0,parm53,90);
     self.advr_known=parm40;self.advr_mana_max=parm41;self.advr_magic_version=parm42;ADVR_MagicInit(self);
     for(i=0;i<4;i=i+1){self.advr_favorites[i]=mod(floor(parm43/pow(16,i)),16);self.advr_favorites[i+4]=mod(floor(parm44/pow(16,i)),16);}
     self.advr_main=ADVR_Restore(parm18);self.advr_off=ADVR_Restore(parm19);
     self.advr_holster[0]=ADVR_Restore(parm20);self.advr_holster[1]=ADVR_Restore(parm21);
     self.advr_holster[2]=ADVR_Restore(parm22);self.advr_holster[3]=ADVR_Restore(parm23);
     self.advr_holster[4]=ADVR_Restore(parm24);self.advr_holster[5]=ADVR_Restore(parm25);
+    ADVR_SightRestore(self.advr_main,parm54,0);ADVR_SightRestore(self.advr_main,parm63,2);ADVR_LauncherRestore(self.advr_main,parm71);
+    ADVR_SightRestore(self.advr_off,parm55,0);ADVR_SightRestore(self.advr_off,parm64,2);ADVR_LauncherRestore(self.advr_off,parm72);
+    ADVR_SightRestore(self.advr_holster[0],parm56,0);ADVR_SightRestore(self.advr_holster[0],parm65,2);ADVR_LauncherRestore(self.advr_holster[0],parm73);
+    ADVR_SightRestore(self.advr_holster[1],parm57,0);ADVR_SightRestore(self.advr_holster[1],parm66,2);ADVR_LauncherRestore(self.advr_holster[1],parm74);
+    ADVR_SightRestore(self.advr_holster[2],parm58,0);ADVR_SightRestore(self.advr_holster[2],parm67,2);ADVR_LauncherRestore(self.advr_holster[2],parm75);
+    ADVR_SightRestore(self.advr_holster[3],parm59,0);ADVR_SightRestore(self.advr_holster[3],parm68,2);ADVR_LauncherRestore(self.advr_holster[3],parm76);
+    ADVR_SightRestore(self.advr_holster[4],parm60,0);ADVR_SightRestore(self.advr_holster[4],parm69,2);ADVR_LauncherRestore(self.advr_holster[4],parm77);
+    ADVR_SightRestore(self.advr_holster[5],parm61,0);ADVR_SightRestore(self.advr_holster[5],parm70,2);ADVR_LauncherRestore(self.advr_holster[5],parm78);
+    self.advr_flashlight_slide=parm62;
     ADVR_EnchantRestore(self.advr_main,parm45);ADVR_EnchantRestore(self.advr_off,parm46);
     ADVR_EnchantRestore(self.advr_holster[0],parm47);ADVR_EnchantRestore(self.advr_holster[1],parm48);
     ADVR_EnchantRestore(self.advr_holster[2],parm49);ADVR_EnchantRestore(self.advr_holster[3],parm50);
@@ -695,6 +738,8 @@ void() ADVR_LoadParms = {
 void() SetNewParms = {
     local float ai;for(ai=0;ai<18;ai=ai+1){if(advr_ammo_parm[ai])strunzone(advr_ammo_parm[ai]);advr_ammo_parm[ai]="";}
     ADVR_AD_SetNewParms();
+    parm54=parm55=parm56=parm57=parm58=parm59=parm60=parm61=parm62=0;
+    parm63=parm64=parm65=parm66=parm67=parm68=parm69=parm70=0;
     parm40=parm41=parm42=parm43=parm44=0;
     parm45=parm46=parm47=parm48=parm49=parm50=parm51=parm52=0;
     parm17=parm18=parm19=parm20=parm21=parm22=parm23=parm24=parm25=0;

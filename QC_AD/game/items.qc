@@ -702,6 +702,84 @@ NOEFFECTS : No particle or effects active
 Health box gives 15, 25 or 100 points depending on spawnflags.
 */
 //----------------------------------------------------------------------
+// Arcane mana loot uses the native health flask mesh with a blue skin.
+void() ADVR_ManaPotionTouch = {
+    if(!(other.flags & FL_CLIENT) || other.health<=0)return;
+    ADVR_MagicInit(other);
+    if(other.mana>=other.advr_mana_max)return;
+    other.mana=min(other.advr_mana_max,other.mana+15);
+    sprint(other,"You receive 15 mana\n");
+    sound(other,CHAN_ITEM,self.noise,1,ATTN_NORM);
+    stuffcmd(other,"bf\n");
+    item_finished();check_item_respawn();
+};
+
+void() item_mana_potion = {
+    self.mdl="progs/advr_mana_potion.mdl";
+    self.noise=SOUND_HEAL25;
+    precache_model(self.mdl);precache_sound(self.noise);
+    self.touch2=ADVR_ManaPotionTouch;
+    self.classgroup=CG_HEALTH;
+    self.bbmins='-8 -8 0';self.bbmaxs='8 8 32';
+    self.respawn_time=RESPAWN_HEALTH;
+    item_start();
+};
+
+// Keep the source's settled height. Require clear volume and ground under
+// every corner, rather than moving the potion vertically to find a floor.
+float(entity source,vector at) ADVR_ManaSpotClear = {
+    local vector corner;
+    local float j;
+    if(at_z!=source.origin_z)return FALSE;
+    tracebox(source.origin,'-8 -8 0','8 8 32',at,TRUE,source);
+    if(trace_startsolid || trace_allsolid || trace_fraction<1)return FALSE;
+    for(j=0;j<4;j=j+1){
+        if(j==0)corner='-7 -7 0';
+        else if(j==1)corner='7 -7 0';
+        else if(j==2)corner='-7 7 0';
+        else corner='7 7 0';
+        traceline(at+corner,at+corner-'0 0 2',TRUE,source);
+        if(trace_startsolid || trace_allsolid || trace_fraction==1 || trace_plane_normal_z<0.7)return FALSE;
+    }
+    return TRUE;
+};
+
+void() ADVR_ManaPlaceBesideHealth = {
+    local entity source,p;
+    local vector offset,at;
+    local float i;
+    source=self.owner;p=self;
+    if(!source || source.solid!=SOLID_TRIGGER || !source.modelindex){remove(p);return;}
+    for(i=0;i<4;i=i+1){
+        if(i==0)offset='36 0 0';
+        else if(i==1)offset='-36 0 0';
+        else if(i==2)offset='0 36 0';
+        else offset='0 -36 0';
+        at=source.origin+offset;
+        if(!ADVR_ManaSpotClear(source,at))continue;
+        setorigin(p,at);
+        p.classname="item_mana_potion";
+        p.angles=source.angles;
+        // item_delay must not perform another drop or add its six-unit lift.
+        p.spawnflags=ITEM_FLOATING;
+        p.owner=world;
+        item_mana_potion();return;
+    }
+    remove(p);
+};
+
+// Roll once per map flask, then wait for its normal floor placement to finish.
+void() ADVR_ManaBesideHealth = {
+    local entity p;
+    if(QVR_AD_API!=1 || self.progspawnlist || time>1)return;
+    if(self.mdl!=MODEL_HEAL15 && self.mdl!=MODEL_HEAL25 && self.mdl!=MODEL_HEAL100 && self.mdl!=MODEL_HEAL5)return;
+    if(self.spawnflags & ENT_STARTOFF)return;
+    precache_model("progs/advr_mana_potion.mdl");
+    if(random()>=0.25)return;
+    p=spawn();p.classname="advr_mana_placement";p.owner=self;
+    p.think=ADVR_ManaPlaceBesideHealth;p.nextthink=time+0.8;
+};
+
 void() item_health =
 {
 	// Check for any random monster setups
@@ -795,6 +873,7 @@ void() item_health =
 	// Check for coop errors
 	item_coopcheck();
 	item_start ();
+	ADVR_ManaBesideHealth();
 };
 
 //----------------------------------------------------------------------
@@ -842,6 +921,7 @@ void() item_healthvial =
 	// Check for coop errors
 	item_coopcheck();
 	item_start ();
+	ADVR_ManaBesideHealth();
 };
 
 // Used to be called a gem, renamed to vial

@@ -99,6 +99,8 @@ typedef struct vraliasinstance_s
 	float		woundside[4]; // its right side's bones (your body's mask is one a side; bits 0..23, 24..47 as whole numbers), the side painted + 1 (0 all), the blood's opacity
 	float		retro[4]; // retro textures (vr_retro.cpp): its set (0 none), its skin's Quake size (0: the texture's own)
 	float		retropart[4]; // your body's parts by bone (vr_retro.cpp bodyParts): xy the low bits, zw the high bits of each bone's part
+	float		ammomask[4]; // collapsed magazine point and empty pose offset
+	float		ammoenchant[4]; // RGB and unloaded reference pose offset
 	float		enchant[4]; // additive elemental rim, RGB intensity
 } vraliasinstance_t;
 int VR_AliasInvisible (const struct entity_s *e);
@@ -243,6 +245,7 @@ unsigned VR_SceneDepthFormat (unsigned format);	// GL_CreateFrameBuffers: the sc
 int VR_SceneSamples (int samples);	// GL_CreateFrameBuffers: the scene's MSAA samples (the spectator camera's: vr_spectator_aa)
 float VR_SceneTone (void);						// R_SetupView: the brightest the world and models write (1: Quake's clamp)
 float VR_SceneDither (float dither);			// R_SetupView: the scene's screen dither (0 in the eyes with vr_dither: the post-process dithers last)
+void VR_PostProcessDarksight (void);
 void VR_PostProcessTone (void);					// GL_PostProcess, the non-palettized program in use: the tone curve, grade (unit 3) and dither
 
 #ifdef __cplusplus

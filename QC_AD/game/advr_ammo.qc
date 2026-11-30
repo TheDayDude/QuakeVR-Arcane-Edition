@@ -43,7 +43,10 @@ void(entity r,entity p,float n) ADVR_AmmoInsert = {
     ADVR_AmmoSet(r,strcat(r.advr_ammo,ADVR_AmmoEntry(n,p.advr_enchant_type,p.advr_enchant_scale)));
 };
 float(entity p) ADVR_AmmoStore = {
-    local float key;key=ADVR_AmmoKey(p);
+    local float key;
+    // Plain loose nails go back into the shared reserve. Infused nails keep their payload.
+    if(p.advr_round_type==ADVR_LOOSE_NAIL && !p.advr_enchant_type)return 1;
+    key=ADVR_AmmoKey(p);
     // A full metadata stack must never silently erase an infusion. Leave the prop physical.
     if(strlen(self.advr_pouch[key])>1016){sprint(self,"This weapon's ammo pouch is full.\n");return 0;}
     if(p.advr_round_count>0)ADVR_PouchSet(key,strcat(ADVR_AmmoEntry(p.advr_round_count,p.advr_enchant_type,p.advr_enchant_scale),self.advr_pouch[key]));

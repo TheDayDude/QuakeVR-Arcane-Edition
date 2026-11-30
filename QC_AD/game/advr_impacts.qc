@@ -1,7 +1,7 @@
 // One whitelist for guarding and projectile batting; add future melee kinds here.
 float(entity r) ADVR_CanParry = {
     if(!r || r.advr_weapon!=IT_AXE)return 0;
-    if(ADVR_IsFury(r) || r.advr_kind==ADVR_SWORD || r.advr_kind==ADVR_HELLSWORD || r.advr_kind==ADVR_AXE || r.advr_kind==ADVR_SHADOWAXE || r.advr_kind==ADVR_HAMMER)return 1;
+    if(r.advr_kind==ADVR_MACE || r.advr_kind==ADVR_FLAIL || ADVR_IsFury(r) || r.advr_kind==ADVR_SWORD || r.advr_kind==ADVR_HELLSWORD || r.advr_kind==ADVR_JUDICATOR || r.advr_kind==ADVR_AXE || r.advr_kind==ADVR_SHADOWAXE || r.advr_kind==ADVR_HAMMER)return 1;
     if(r.advr_kind)return 0; // Chainsaw is deliberately excluded.
     return !(self.moditems & IT_UPGRADE_GHOOK); // Ordinary axe or Shadow Axe, not the grapple.
 };
@@ -42,8 +42,10 @@ void() ADVR_ThrownHit = {
     if(damage<=0)return;
     base=20;if(self.advr_weapon==IT_AXE)base=35;
     if(ADVR_IsFury(self.weaponinst) || self.weaponinst.advr_kind==ADVR_SWORD || self.weaponinst.advr_kind==ADVR_HELLSWORD)base=60;
+    if(self.weaponinst.advr_kind==ADVR_JUDICATOR)base=80;
     if(self.weaponinst.advr_kind==ADVR_SAW)base=50;
     if(self.weaponinst.advr_kind==ADVR_HAMMER)base=65;
+    if(self.weaponinst.advr_kind==ADVR_MACE)base=60;
     if(self.weaponinst.advr_kind!=ADVR_HAMMER)base=base*0.75;
     if(self.weaponinst.advr_nether_until>time)base=100;
     damage=damage*base*weaponvalue(self.model,"w_throwdmg")*weightdamage(mass)*max(0,cvar("vr_weapon_throw_damage_mult"));
@@ -71,7 +73,7 @@ void() ADVR_ShoveThink = {
     m.velocity=self.movedir*self.speed+'0 0 1'*(cvar("sv_gravity")*dt);
 };
 void(entity target,entity inflictor,entity attacker,float damage) ADVR_HitPush = {
-    local vector dir;local float pushspeed,up,mass,scale;local entity slide,oldself;
+    local vector dir;local float pushspeed,up,mass,scale,mace;local entity slide,oldself;
     if(QVR_AD_API!=1 || damage<=0 || !(attacker.flags & FL_CLIENT) || !(target.flags & FL_MONSTER) ||
        inflictor==world || target.deadflag || target.vr_corpse || target.bossflag || target.movespeed<0 ||
        target.solid==SOLID_BSP || target.movetype!=MOVETYPE_STEP)return;
@@ -83,15 +85,20 @@ void(entity target,entity inflictor,entity attacker,float damage) ADVR_HitPush =
         }
         target.advr_push_damage=target.advr_push_damage+damage;damage=target.advr_push_damage;
     }
-    if(damage<15 && target.health>0)return;
+    mace=(inflictor==attacker && attacker==advr_attack_actor && advr_attack_record.advr_kind==ADVR_MACE) ||
+        (inflictor.classname=="advr_dropped_weapon" && inflictor.weaponinst.advr_kind==ADVR_MACE);
+    if(mace && (target.classgroup==CG_STONE || target.spawnstatue))return;
+    if(damage<15 && target.health>0 && !mace)return;
     dir=target.origin-attacker.origin;
     if(inflictor!=attacker)dir=target.origin-inflictor.origin;
     if(inflictor!=attacker && inflictor.classgroup!=CG_PROJROCKETS && inflictor.classgroup!=CG_PROJGRENADES && vlen(inflictor.velocity)>1)dir=inflictor.velocity;
     dir_z=0;dir=normalize(dir);if(dir=='0 0 0')return;
     mass=max(0.6,vlen(target.size)/vlen('32 32 56'));
     scale=max(0,cvar("vr_push"))/mass;
+    if(advr_judicator_push)scale=scale*1.5;
     if(target.health<=0){scale=scale*max(0,cvar("vr_kill_push"));pushspeed=min(700,damage*14);up=min(260,damage*5);}
     else{scale=scale*max(0,cvar("vr_hit_push"));pushspeed=min(350,damage*6);up=min(80,damage*1.5);}
+    if(mace && target.health>0){pushspeed=90;up=20;}
     pushspeed=pushspeed*scale;up=up*scale;if(pushspeed<=0)return;
     if(target.flags & (FL_FLY|FL_SWIM)){
         oldself=self;self=target;walkmove(vectoyaw(dir),pushspeed*0.08);self=oldself;return;

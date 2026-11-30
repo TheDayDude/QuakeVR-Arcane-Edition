@@ -148,7 +148,7 @@ void() ADVR_TestMagicQoL = {
     player=self;dt=frametime;cfg=configflag;frametime=0.05;ADVR_TestMagicView();book=self.advr_off;
     self.mana=0;ADVR_Assert(ADVR_Mana()>=30,"debug book can cast at zero real essence");ADVR_SpendMana(30);ADVR_Assert(self.mana==0,"debug cost leaves real essence unchanged");
     book.advr_kind=ADVR_TOME;self.mana=10;ADVR_SpendMana(5);ADVR_Assert(ADVR_Mana()==5,"ordinary tome pays normal enchant cost");book.advr_kind=ADVR_DEBUGTOME;
-    ADVR_Assert(ADVR_NextSpell(7)==9 && ADVR_NextSpell(10)==8 && ADVR_NextSpell(8)==11 && ADVR_NextSpell(12)==13 && ADVR_NextSpell(13)==0,"selection follows grouped rune display order");
+    ADVR_Assert(ADVR_NextSpell(7)==9 && ADVR_NextSpell(10)==14 && ADVR_NextSpell(14)==8 && ADVR_NextSpell(8)==11 && ADVR_NextSpell(12)==13 && ADVR_NextSpell(13)==0,"selection follows grouped rune display order");
     self.mana=0;self.advr_spell=8;configflag=configflag-(configflag & SVR_RUNE_KEY1);self.vrbits0=16384;
     self.handpos=ADVR_Head(self)+'24 0 -8';self.handrot=self.offhandrot='0 0 0';self.handvel=self.offhandvel=self.handavel=self.offhandavel='0 0 0';
     self.mainhand_hotspot=self.offhand_hotspot=0;self.advr_magic_sticks=2;

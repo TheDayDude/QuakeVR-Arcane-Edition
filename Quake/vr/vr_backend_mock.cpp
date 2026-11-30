@@ -18,6 +18,7 @@
 #include "vr_twohand.hpp"
 #include "vr_units.hpp"
 #include "vr_view.hpp"
+#include "vr_rails.hpp"
 
 #include "Zancle/Algorithm/Sort.hpp"
 #include "Zancle/Algorithm/StableSort.hpp"
@@ -547,6 +548,14 @@ void mockHandTo_f()
         const auto& st=hands::current();
         if(st.loadPortValid[1-hand])moveHandTo(hand,st.loadPort[1-hand]);
         else Con_Printf("manual reload: no loading port in the other hand\n");
+        return;
+    }
+    if(hand >= 0 && Cmd_Argc() == 4 && !q_strcasecmp(Cmd_Argv(2), "rail"))
+    {
+        const auto* gun = view::heldWeapon(1-hand);
+        if(const auto* rail = gun ? rails::find(gun->ent.model) : nullptr)
+            moveHandTo(hand, rails::pose(gun->ent, gun->mirrored, true, *rail,
+                glm::clamp(float(Q_atof(Cmd_Argv(3))), 0.f, 1.f), false));
         return;
     }
     if(hand>=0 && Cmd_Argc()==3 && (!q_strcasecmp(Cmd_Argv(2),"chargehome") || !q_strcasecmp(Cmd_Argv(2),"chargeback"))){
